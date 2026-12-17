@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="title desc">
+  <title id="title">Software Factory</title>
+  <desc id="desc">A work item moves along a factory line: plan, build, review, fix, ship. At review it is stamped "AI said no". After the fix it ships.</desc>
+  <style>
+    text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+    .card { fill: #161B22; stroke: #F5F1E8; stroke-opacity: .28; stroke-width: 2; }
+    .label { font-size: 25px; font-weight: 600; text-anchor: middle; }
+    .stroke { fill: none; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+
+  <rect width="1280" height="400" rx="14" fill="#0D1117"/>
+
+  <!-- Headline -->
+  <text x="54" y="106" font-size="72" font-weight="700" letter-spacing="-2" fill="#F5F1E8">Software Factory</text>
+  <g font-size="25" fill="#F5F1E8">
+    <text x="884" y="54" fill-opacity=".78">Your agents build it.</text>
+    <text x="884" y="88" fill-opacity=".78">Another agent checks it.</text>
+    <text x="884" y="122">You control what ships.</text>
+  </g>
+
+  <!-- Belt: amber while work is open, red at the rejection, mint once it is verified -->
+  <g stroke-width="5" stroke-linecap="round">
+    <path d="M0 326H494" stroke="#F59E0B"/>
+    <path d="M506 326H774" stroke="#EF4444"/>
+    <path d="M786 326H1014" stroke="#F59E0B"/>
+    <path d="M1026 326H1280" stroke="#10B981"/>
+  </g>
+  <g fill="#0D1117" stroke="#F5F1E8" stroke-opacity=".34" stroke-width="2.5">
+    <circle cx="20" cy="339" r="8"/><circle cx="60" cy="339" r="8"/><circle cx="100" cy="339" r="8"/><circle cx="140" cy="339" r="8"/>
+    <circle cx="180" cy="339" r="8"/><circle cx="220" cy="339" r="8"/><circle cx="260" cy="339" r="8"/><circle cx="300" cy="339" r="8"/>
+    <circle cx="340" cy="339" r="8"/><circle cx="380" cy="339" r="8"/><circle cx="420" cy="339" r="8"/><circle cx="460" cy="339" r="8"/>
+    <circle cx="500" cy="339" r="8"/><circle cx="540" cy="339" r="8"/><circle cx="580" cy="339" r="8"/><circle cx="620" cy="339" r="8"/>
+    <circle cx="660" cy="339" r="8"/><circle cx="700" cy="339" r="8"/><circle cx="740" cy="339" r="8"/><circle cx="780" cy="339" r="8"/>
+    <circle cx="820" cy="339" r="8"/><circle cx="860" cy="339" r="8"/><circle cx="900" cy="339" r="8"/><circle cx="940" cy="339" r="8"/>
+    <circle cx="980" cy="339" r="8"/><circle cx="1020" cy="339" r="8"/><circle cx="1060" cy="339" r="8"/><circle cx="1100" cy="339" r="8"/>
+    <circle cx="1140" cy="339" r="8"/><circle cx="1180" cy="339" r="8"/><circle cx="1220" cy="339" r="8"/><circle cx="1260" cy="339" r="8"/>
+  </g>
+
+  <!-- Direction of travel -->
+  <g class="stroke" stroke-width="5">
+    <path d="M238 252l12 12-12 12" stroke="#F59E0B"/>
+    <path d="M446 252l12 12-12 12" stroke="#F59E0B"/>
+    <path d="M822 252l12 12-12 12" stroke="#EF4444"/>
+    <path d="M1030 252l12 12-12 12" stroke="#10B981"/>
+  </g>
+
+  <!-- Plan: three acceptance checks -->
+  <g transform="translate(84 186)">
+    <rect class="card" width="120" height="136" rx="8"/>
+    <g fill="none" stroke="#F59E0B" stroke-width="3.5">
+      <rect x="18" y="24" width="17" height="17" rx="3"/><rect x="18" y="59" width="17" height="17" rx="3"/><rect x="18" y="94" width="17" height="17" rx="3"/>
+    </g>
+    <path class="stroke" stroke="#F5F1E8" stroke-opacity=".6" d="M50 33h50M50 68h38M50 103h46"/>
+  </g>
+
+  <!-- Build: code -->
+  <g transform="translate(292 186)">
+    <rect class="card" width="120" height="136" rx="8"/>
+    <path class="stroke" stroke="#F59E0B" d="M20 28h42M36 48h58M36 68h36M36 88h50M20 108h26"/>
+  </g>
+
+  <!-- Review: rejected -->
+  <g transform="translate(580 186)">
+    <rect class="card" width="120" height="136" rx="8" style="stroke:#EF4444;stroke-opacity:1"/>
+  </g>
+  <g transform="translate(640 250) rotate(-8)">
+    <rect x="-152" y="-45" width="304" height="90" rx="9" fill="#0D1117" stroke="#EF4444" stroke-width="7"/>
+    <rect x="-141" y="-34" width="282" height="68" rx="4" fill="none" stroke="#EF4444" stroke-width="2"/>
+    <text y="17" font-size="48" font-weight="800" text-anchor="middle" textLength="250" lengthAdjust="spacingAndGlyphs" fill="#EF4444">AI SAID NO</text>
+  </g>
+
+  <!-- Fix: a small diff -->
+  <g transform="translate(868 186)">
+    <rect class="card" width="120" height="136" rx="8"/>
+    <path class="stroke" stroke="#EF4444" d="M18 34h14M46 34h52"/>
+    <path class="stroke" stroke="#10B981" d="M18 68h14M25 61v14M46 68h56M18 102h14M25 95v14M46 102h40"/>
+  </g>
+
+  <!-- Ship: verified -->
+  <g transform="translate(1076 186)">
+    <rect class="card" width="120" height="136" rx="8" style="stroke:#10B981;stroke-opacity:1"/>
+    <circle cx="60" cy="68" r="36" fill="#10B981"/>
+    <path d="M43 69l12 12 23-25" fill="none" stroke="#0D1117" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g class="label" fill="#F5F1E8">
+    <text x="144" y="381">Plan</text>
+    <text x="352" y="381">Build</text>
+    <text x="640" y="381" fill="#EF4444">Review</text>
+    <text x="928" y="381">Fix</text>
+    <text x="1136" y="381" fill="#10B981">Ship</text>
+  </g>
+</svg>

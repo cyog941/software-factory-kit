@@ -18,6 +18,12 @@ const name = (file: string): string => path.relative(packageRoot, file).split(pa
 const skillFiles = filesIn('skills');
 const documents = skillFiles.filter((f) => f.endsWith('.md'));
 const scripts = skillFiles.filter((f) => /\.m?js$/.test(f));
+/** Everything people read: the skills, the guides and the community files. */
+const published = [
+  ...documents,
+  ...fs.readdirSync(packageRoot).filter((f) => f.endsWith('.md')).map((f) => path.join(packageRoot, f)),
+  ...['docs', '.github'].flatMap(filesIn).filter((f) => f.endsWith('.md')),
+];
 
 /**
  * Names that must never appear in this public repository: people, companies, internal products and
@@ -108,7 +114,7 @@ describe('skill content', () => {
 
   it('has no broken links or anchors', () => {
     const slug = (heading: string): string => heading.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s/g, '-');
-    for (const file of documents) {
+    for (const file of published) {
       // Links inside code blocks are examples.
       const text = read(file).replace(/^ *```[\s\S]*?^ *```/gm, '');
       for (const [, link] of text.matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
@@ -124,7 +130,7 @@ describe('skill content', () => {
 
   it('only shows sfactory commands and options that exist', () => {
     const program = createProgram(testContext());
-    for (const file of documents) {
+    for (const file of published) {
       for (const [usage] of read(file).matchAll(/(?<=[`\n]\s*)sfactory [a-z][^`\n#]*/g)) {
         const [, command, ...args] = usage.trim().split(/\s+/);
         const known = program.commands.find((c) => c.name() === command);
@@ -149,7 +155,7 @@ describe('privacy', () => {
 
   it('finds none in the repository', () => {
     const root = fs.readdirSync(packageRoot).filter((f) => f !== 'package-lock.json' && f !== '.git').map((f) => path.join(packageRoot, f)).filter((f) => fs.statSync(f).isFile());
-    const files = [...root, ...['skills', 'src', 'templates', 'presets', 'tests'].flatMap(filesIn)];
+    const files = [...root, ...['skills', 'src', 'templates', 'presets', 'tests', 'docs', 'assets', 'scripts', '.github'].flatMap(filesIn)].filter((f) => !f.endsWith('.png'));
     for (const file of files) {
       const text = read(file);
       expect(privateTerms(text).length, `${name(file)} contains a private term`).toBe(0);

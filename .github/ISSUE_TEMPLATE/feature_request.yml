@@ -1,0 +1,36 @@
+name: Idea or integration
+description: Ask for a new agent, a new tracker or a change, or suggest something to remove
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of idea is it?
+      options: [New agent, New tracker, Change to the command, Change to a skill, Model preset, Remove something]
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which problem does it solve?
+      description: Describe the last time it happened to you. A real case helps more than a general wish.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should be true afterwards?
+      description: The result, not the implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: without
+    attributes:
+      label: What do you do today without it?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can build it
+        - label: I can test it with a real account or installation
