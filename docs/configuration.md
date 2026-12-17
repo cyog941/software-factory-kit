@@ -53,10 +53,12 @@ handoff:
 checks:
   setup: []                    # for example [[npm, ci]]
   required: {}                 # for example { test: [npm, run, test] }
+  require_pr_checks: true      # false only if the repository has no CI
   timeout_minutes: 15
 
 visual:
   enabled: auto                # auto (interface changes only), true or false
+  viewports: [1440x900, 390x844] # sizes that a visual PASS needs
   video: major                 # never, major or always
 
 learning:
@@ -101,7 +103,11 @@ Keep the existing layout and permissions.
 | `slot` | Chooses the builder slot, for example `bulk-coder` | Chosen from the text |
 | `labels` | A list of words | None |
 
-The file moves from `inbox` to `active`, and then to `completed` or `blocked`. To try a blocked item again, improve the spec and move it back to `inbox`.
+The file moves from `inbox` to `active`, and then to `completed` or `blocked`. To try a blocked item again, move it back to `inbox`.
+
+Specs must be regular files in regular folders. A link is an error, because it could send any file of your machine to an agent.
+
+If the text of an item changes before its first review, the work starts over with a new plan and a new branch. After a review, put a changed scope into a new item: the reviews belong to the old text. This is the same for every tracker.
 
 ### GitHub Issues
 
@@ -165,6 +171,8 @@ checks:
 - Without any required check, every change needs a person.
 - If the base branch moved before a local merge, the checks run again on the combined result.
 
+For interface work, the visual reviewer must leave a complete set of captures of the exact commit, one for each size in `visual.viewports`. Without it, a `PASS` does not count and the item is blocked.
+
 ## Risk and approval
 
 | Lane | Rule |
@@ -183,7 +191,7 @@ The first estimate uses the words in the request. The second one uses the files 
 | 3 | Merges alone | Pull request, you approve | Pull request, you approve |
 | 4 | Merges alone | Merges alone | Pull request, you approve |
 
-Pull requests need a remote called `origin` and the [GitHub CLI](https://cli.github.com). At levels 3 and 4, the checks of the pull request must pass before the merge.
+Pull requests need a remote called `origin` and the [GitHub CLI](https://cli.github.com). At levels 3 and 4, the checks of the pull request must pass before the merge. When no checks are reported, the item waits. If your repository has no CI, set `checks.require_pr_checks: false`.
 
 ## Budget and limits
 

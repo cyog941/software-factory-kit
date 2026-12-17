@@ -39,7 +39,10 @@ export class FakeHarness implements HarnessAdapter {
     architect: () => ({ reply: '1. Do the work.' }),
     builder: (r) => builds({ 'work.txt': `version ${++this.builds}\n` })(r),
     reviewer: (r) => verdict('PASS')(r),
-    'visual-reviewer': (r) => verdict('PASS')(r),
+    'visual-reviewer': (r) => {
+      captures(r);
+      return verdict('PASS')(r);
+    },
   };
 }
 
@@ -49,6 +52,45 @@ export const finding = (title = 'Duplicate record', category = 'duplicate-write'
 export const verdict = (decision: 'PASS' | 'REVISE' | 'BLOCKED', findings: unknown[] = decision === 'REVISE' ? [finding()] : []): Step => (request) => ({
   output: { verdict: decision, reviewed_sha: git(request.cwd, ['rev-parse', 'HEAD']), summary: `${decision}.`, findings },
 });
+
+/** Leaves the evidence that the capture script would write, in the folder that the prompt names. */
+export function captures(request: DispatchRequest, overrides: Record<string, unknown> = {}, skipFile = false): void {
+  const dir = /--out "([^"]+)"/.exec(request.prompt)![1]!;
+  const shots = ['1440x900', '390x844'].map((viewport) => ({ viewport, step: 'Home', file: `${viewport}-01-home.png` }));
+  const manifest = { version: 1, status: 'captured', commit: git(request.cwd, ['rev-parse', 'HEAD']), dirty: false, shots, failures: [], ...overrides };
+  write(dir, { 'capture.json': JSON.stringify(manifest), ...(skipFile ? {} : Object.fromEntries(shots.map((s) => [s.file, 'png']))) });
+}
+
+export interface FakePr {
+  state: 'OPEN' | 'MERGED';
+  headRefOid: string;
+  baseRefName: string;
+  mergeCommit: { oid: string } | null;
+  /** Exit code and message of "gh pr checks". */
+  checks: { code: number; stderr: string };
+  calls: string[][];
+}
+
+/** A GitHub with one pull request. Pushing moves its head, as the real one does. */
+export function fakePr(overrides: Partial<FakePr> = {}): { pr: FakePr; exec: (ctx: TestContext) => Context['exec'] } {
+  const pr: FakePr = { state: 'OPEN', headRefOid: '', baseRefName: 'main', mergeCommit: null, checks: { code: 0, stderr: '' }, calls: [], ...overrides };
+  const exec = ({ exec: real }: TestContext): Context['exec'] => async (command, args, options) => {
+    const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
+    if (command === 'git' && args[0] === 'push') {
+      pr.calls.push([...args]);
+      pr.headRefOid = args.at(-1)!.split(':')[0]!;
+      return ok();
+    }
+    if (command !== 'gh') return real(command, args, options);
+    pr.calls.push([...args]);
+    if (args[1] === 'create') return ok('https://github.com/o/r/pull/5\n');
+    if (args[1] === 'checks') return { ...ok(), ...pr.checks };
+    if (args[1] === 'merge') Object.assign(pr, { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } });
+    const { state, headRefOid, baseRefName, mergeCommit } = pr;
+    return ok(JSON.stringify({ state, headRefOid, baseRefName, mergeCommit }));
+  };
+  return { pr, exec };
+}
 
 export interface Line {
   root: string;

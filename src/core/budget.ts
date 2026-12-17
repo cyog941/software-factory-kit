@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { HARD_LIMITS, type FactoryConfig } from '../config/factory-schema.js';
 import { FactoryError } from '../util/errors.js';
-import { readIfExists, writeFileAtomic } from '../util/fs.js';
+import { readIfExists, withFileLock, writeFileAtomic } from '../util/fs.js';
 import type { FactoryItem } from './state.js';
 
 const DAY_MS = 86_400_000;
@@ -42,15 +42,23 @@ export interface PlanBudget {
 
 type BudgetConfig = FactoryConfig['budget'];
 
-/** Reads and writes .factory/usage.json. */
+/**
+ * Reads and writes .factory/usage.json. Another process may record usage at any time ("budget --set"
+ * while a run is polling), so every answer comes from the file and every change is a locked update.
+ */
 export class UsageLedger {
-  private plans: Record<string, PlanUsage>;
+  private plans: Record<string, PlanUsage> = {};
 
   constructor(
     private readonly file: string,
     private readonly config: BudgetConfig,
     private readonly now: () => Date,
   ) {
+    this.refresh();
+  }
+
+  private refresh(): void {
+    const { file } = this;
     const text = readIfExists(file);
     if (text === undefined) {
       this.plans = {};
@@ -82,6 +90,7 @@ export class UsageLedger {
   }
 
   status(plan: string): PlanBudget {
+    this.refresh();
     const usage = this.plans[plan];
     const { start, end, days } = this.window(plan);
     // A percentage recorded before the current window says nothing about this one.
@@ -109,29 +118,25 @@ export class UsageLedger {
   }
 
   setUsed(plan: string, usedPct: number): void {
-    const start = this.window(plan).start.toISOString();
-    this.plans[plan] = { ...this.entry(plan), usedPct, recordedAt: this.now().toISOString(), windowStart: start };
-    this.save();
+    this.update(plan, (entry) => ({ ...entry, usedPct, recordedAt: this.now().toISOString(), windowStart: this.window(plan).start.toISOString() }));
   }
 
   recordCall(plan: string, usage: CallUsage = {}): void {
-    const entry = this.entry(plan);
-    this.plans[plan] = {
+    this.update(plan, (entry) => ({
       ...entry,
       calls: entry.calls + 1,
       inputTokens: entry.inputTokens + (usage.inputTokens ?? 0),
       outputTokens: entry.outputTokens + (usage.outputTokens ?? 0),
       costUsd: entry.costUsd + (usage.costUsd ?? 0),
-    };
-    this.save();
+    }));
   }
 
-  private entry(plan: string): PlanUsage {
-    return this.plans[plan] ?? { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  }
-
-  private save(): void {
-    writeFileAtomic(this.file, `${JSON.stringify({ version: 1, plans: this.plans }, null, 2)}\n`);
+  private update(plan: string, change: (entry: PlanUsage) => PlanUsage): void {
+    withFileLock(this.file, () => {
+      this.refresh();
+      this.plans[plan] = change(this.plans[plan] ?? { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 });
+      writeFileAtomic(this.file, `${JSON.stringify({ version: 1, plans: this.plans }, null, 2)}\n`);
+    });
   }
 }
 
@@ -145,12 +150,15 @@ export function parsePlanSetting(value: string): { plan: string; usedPct: number
 
 export type ReviewAllowance = { allowed: true; kind: 'full' | 'followup' } | { allowed: false; reason: string };
 
+/** Reviews that were answered, valid or not. An invalid answer costs as much as a valid one. */
+export const reviewsUsed = (item: FactoryItem): number => Math.max(item.reviewAttempts ?? 0, item.reviews.length);
+
 /** One full review, then the configured number of follow-ups (never more than two). */
 export function nextReview(item: FactoryItem, followupLimit: number): ReviewAllowance {
-  if (item.reviews.filter((r) => r.kind === 'full').length < HARD_LIMITS.fullReviews) return { allowed: true, kind: 'full' };
-  const followups = item.reviews.filter((r) => r.kind === 'followup').length;
+  const used = reviewsUsed(item);
+  if (used < HARD_LIMITS.fullReviews) return { allowed: true, kind: 'full' };
   const limit = Math.min(followupLimit, HARD_LIMITS.followupReviews);
-  if (followups < limit) return { allowed: true, kind: 'followup' };
+  if (used < HARD_LIMITS.fullReviews + limit) return { allowed: true, kind: 'followup' };
   return { allowed: false, reason: `Review limit reached (1 full + ${limit} follow-up). Narrow the work into a new item.` };
 }
 

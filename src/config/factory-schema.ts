@@ -126,6 +126,8 @@ export const factorySchema = z.strictObject({
       setup: z.array(command).default([]),
       /** Must all pass on the exact candidate revision before review. */
       required: commandMap.default({}),
+      /** Merge a pull request alone only after its checks passed. Set to false only without any CI. */
+      require_pr_checks: z.boolean().default(true),
       timeout_minutes: z.number().positive().default(15),
     })
     .prefault({}),
@@ -133,6 +135,8 @@ export const factorySchema = z.strictObject({
     .strictObject({
       enabled: z.union([z.literal('auto'), z.boolean()]).default('auto'),
       video: z.enum(['never', 'major', 'always']).default('major'),
+      /** Sizes that the captures must cover before a visual PASS counts. */
+      viewports: z.array(z.string().regex(/^[1-9]\d{1,4}x[1-9]\d{1,4}$/, 'use a size such as 1440x900')).min(1).default(['1440x900', '390x844']),
     })
     .prefault({}),
   learning: z.strictObject({ max_proposals: z.number().int().min(0).max(3).default(3) }).prefault({}),

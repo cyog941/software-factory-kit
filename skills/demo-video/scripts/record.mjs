@@ -52,6 +52,8 @@ class Stop extends Error {
   }
 }
 
+const isLocal = (url) => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
+
 function readOptions() {
   let values;
   try {
@@ -85,10 +87,9 @@ function readOptions() {
   }
   if (values.url) {
     if (!/^https?:\/\//.test(values.url)) throw new Stop(EXIT.usage, '--url must start with http:// or https://');
-    const { hostname } = new URL(values.url);
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(hostname) || hostname.endsWith('.localhost');
-    if (!local && !values['allow-remote']) {
-      throw new Stop(EXIT.usage, `${hostname} is not this machine. Flows can write data. Add --allow-remote only for a test environment.`);
+    const address = new URL(values.url);
+    if (!isLocal(address) && !values['allow-remote']) {
+      throw new Stop(EXIT.usage, `${address.hostname} is not this machine. Flows can write data. Add --allow-remote only for a test environment.`);
     }
   }
   const size = /^([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(values.size);
@@ -171,19 +172,32 @@ async function recordFlow(options, revision, report) {
   let browser;
   let page;
   let context;
+  // A redirect or a link can leave this machine as well. Close that page before anything is done there.
+  let left;
+  const stayLocal = (opened) =>
+    opened.on('framenavigated', (frame) => {
+      if (frame !== opened.mainFrame() || !/^https?:/.test(frame.url()) || isLocal(new URL(frame.url()))) return;
+      left ??= new URL(frame.url()).hostname;
+      opened.close().catch(() => undefined);
+    });
+  // A folder of its own, because the output folder can hold files that are not ours to delete.
+  const scratch = fs.mkdtempSync(path.join(options.out, 'recording-'));
+  const discard = () => fs.rmSync(scratch, { recursive: true, force: true });
   try {
     const playwright = await loadPlaywright();
     browser = await playwright.chromium.launch({ slowMo: 120, ...(options.channel ? { channel: options.channel } : {}) });
     context = await browser.newContext({
       viewport: options.size,
-      recordVideo: { dir: path.join(options.out, 'raw'), size: options.size },
+      recordVideo: { dir: scratch, size: options.size },
       ...(options['storage-state'] ? { storageState: options['storage-state'] } : {}),
     });
     context.setDefaultTimeout(10_000);
     if (!options['no-captions']) await context.addInitScript(installPointer);
+    if (!options['allow-remote']) context.on('page', stayLocal);
     page = await context.newPage();
   } catch (error) {
     await browser?.close();
+    discard();
     throw new Stop(
       EXIT.unavailable,
       `${firstLine(error)}
@@ -204,6 +218,7 @@ or record the screen with any tool and convert that file with --input.`,
     await caption(name);
     const at = (Date.now() - started) / 1000;
     await action?.();
+    if (left) throw new Error('left this machine');
     // Once more, because the action may have opened another page.
     await caption(name);
     const file = `${String(report.steps.length + 1).padStart(2, '0')}-${slug(name)}.png`;
@@ -217,20 +232,33 @@ or record the screen with any tool and convert that file with --input.`,
     await flow({ page, step, url: options.url, viewport: { name: `${options.size.width}x${options.size.height}`, ...options.size } });
     if (report.steps.length === 0) throw new Error('The flow finished without calling step().');
   } catch (error) {
-    report.failure = { step: current, error: firstLine(error) };
+    const reason = left ? `The page went to ${left}, which is not this machine. Add --allow-remote only for a test environment.` : firstLine(error);
+    report.failure = { step: current, error: reason };
   }
   const video = page.video();
   await context.close();
   const raw = path.join(options.out, report.failure ? 'failed.webm' : 'walkthrough.webm');
   fs.renameSync(await video.path(), raw);
-  fs.rmSync(path.join(options.out, 'raw'), { recursive: true, force: true });
+  discard();
   await browser.close();
   return raw;
 }
 
-/** H.264 with a browser-friendly layout. Lowers the quality step by step until the file fits. */
+/**
+ * H.264 with a browser-friendly layout. Lowers the quality step by step until the file fits. Works
+ * in a folder of its own, so walkthrough.mp4 appears only once it is complete and verified.
+ */
 function encode(input, options, revision) {
-  const output = path.join(options.out, 'walkthrough.mp4');
+  const scratch = fs.mkdtempSync(path.join(options.out, 'encoding-'));
+  try {
+    return encodeIn(scratch, input, options, revision);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function encodeIn(scratch, input, options, revision) {
+  const output = path.join(scratch, 'walkthrough.mp4');
   const ffmpeg = (args) => spawnSync(options.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { encoding: 'utf8', windowsHide: true });
   for (const quality of ['23', '28', '33']) {
     const result = ffmpeg([
@@ -238,17 +266,16 @@ function encode(input, options, revision) {
       '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', '-metadata', `comment=commit ${revision.commit}`, output,
     ]);
     if (result.error) return { warning: `ffmpeg was not found (${options.ffmpeg}), so there is no MP4. Install it from https://ffmpeg.org and convert with --input.` };
-    if (result.status !== 0) {
-      fs.rmSync(output, { force: true });
-      return { warning: `ffmpeg could not convert the recording: ${result.stderr.trim().split('\n').at(-1)}` };
-    }
+    if (result.status !== 0) return { warning: `ffmpeg could not convert the recording: ${result.stderr.trim().split('\n').at(-1)}` };
     if (fs.statSync(output).size <= options.maxBytes) break;
   }
   // Decoding the whole file is the only proof that it plays.
   const check = ffmpeg(['-i', output, '-f', 'null', '-']);
   if (check.status !== 0 || check.stderr.trim()) return { warning: `The MP4 is damaged: ${check.stderr.trim().split('\n')[0]}` };
   const size = fs.statSync(output).size;
-  return { file: output, ...(size > options.maxBytes ? { warning: `The MP4 is ${(size / 1e6).toFixed(1)} MB, above the target of ${options['max-mb']} MB. Shorten the flow or lower --size.` } : {}) };
+  const file = path.join(options.out, 'walkthrough.mp4');
+  fs.renameSync(output, file);
+  return { file, ...(size > options.maxBytes ? { warning: `The MP4 is ${(size / 1e6).toFixed(1)} MB, above the target of ${options['max-mb']} MB. Shorten the flow or lower --size.` } : {}) };
 }
 
 function transcript(options, revision, report) {
@@ -260,6 +287,12 @@ ${report.steps.map((s) => `- ${s.at} ${s.name} (${s.file})`).join('\n') || 'Conv
 `;
 }
 
+/** True when both names lead to the same file, also through links or another spelling. */
+function sameFile(a, b) {
+  const [one, two] = [a, b].map((file) => fs.statSync(file, { bigint: true, throwIfNoEntry: false }));
+  return Boolean(one && two && one.ino === two.ino && one.dev === two.dev);
+}
+
 /** An earlier video or scene must never look like the result of this run. */
 function clearEarlierRun({ out, input }) {
   let scenes = [];
@@ -269,7 +302,7 @@ function clearEarlierRun({ out, input }) {
     // No earlier run.
   }
   for (const file of ['walkthrough.mp4', 'walkthrough.webm', 'failed.webm', 'transcript.md', 'walkthrough.json', ...scenes]) {
-    if (path.resolve(input ?? '') !== path.join(out, file)) fs.rmSync(path.join(out, file), { force: true });
+    if (!input || !sameFile(input, path.join(out, file))) fs.rmSync(path.join(out, file), { force: true });
   }
 }
 
@@ -279,6 +312,9 @@ async function main() {
   const revision = readRevision(options.commit);
   options.out = path.resolve(options.out ?? path.join('.factory', 'walkthrough', revision.commit.slice(0, 12)));
   fs.mkdirSync(options.out, { recursive: true });
+  if (options.input && sameFile(options.input, path.join(options.out, 'walkthrough.mp4'))) {
+    throw new Stop(EXIT.usage, '--input is the file that this command writes. Choose another --out, or rename the recording first.');
+  }
   clearEarlierRun(options);
 
   const report = { version: 1, status: 'failed', ...revision, url: options.url ?? null, recordedAt: new Date().toISOString(), video: null, sha256: null, bytes: null, steps: [] };

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Context } from '../src/context.js';
 import { GitHubIssuesAdapter } from '../src/trackers/github.js';
@@ -58,6 +60,43 @@ describe('local specs', () => {
   it('refuses two specs with the same id', async () => {
     const { tracker } = setup({ 'inbox/a.md': '# A', 'completed/a.md': '# Old' });
     await expect(tracker.listReady()).rejects.toThrow(/share the id "a"/);
+  });
+
+  it('never follows a link out of the specs folder', async () => {
+    const outside = tempDir();
+    write(outside, { 'private.md': '# Private notes' });
+    // A junction needs no special rights on Windows, and is a link everywhere.
+    const link = (target: string, name: string): void => fs.symlinkSync(target, name, 'junction');
+
+    const folder = tempDir();
+    link(outside, path.join(folder, 'inbox'));
+    await expect(new LocalSpecsAdapter(folder, () => NOW).listReady()).rejects.toThrow(/inbox is a link/);
+
+    const whole = path.join(tempDir(), 'specs');
+    link(folder, whole);
+    await expect(new LocalSpecsAdapter(whole, () => NOW).listReady()).rejects.toThrow(/specs is a link/);
+
+    const entry = setup({ 'inbox/a.md': '# A' });
+    link(outside, path.join(entry.dir, 'inbox', 'b.md'));
+    await expect(entry.tracker.get('a')).rejects.toThrow(/b\.md is a link/);
+  });
+
+  it('never reads a linked file', async (test) => {
+    const { dir, tracker } = setup({ 'inbox/a.md': '# A' });
+    const outside = tempDir();
+    write(outside, { 'private.md': '# Private notes' });
+    try {
+      fs.symlinkSync(path.join(outside, 'private.md'), path.join(dir, 'inbox', 'b.md'), 'file');
+    } catch {
+      test.skip('this system does not let us create file links');
+    }
+    await expect(tracker.listReady()).rejects.toThrow(/b\.md is a link/);
+  });
+
+  it('refuses a folder that is named like a spec', async () => {
+    const { dir, tracker } = setup({});
+    fs.mkdirSync(path.join(dir, 'inbox', 'a.md'));
+    await expect(tracker.listReady()).rejects.toThrow(/not a regular file/);
   });
 
   it('reports missing folders', async () => {

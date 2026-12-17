@@ -1,0 +1,471 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import prompts from 'prompts';
+import { describe, expect, it } from 'vitest';
+import { runRun } from '../src/commands/run.js';
+import type { DispatchRequest } from '../src/harnesses/types.js';
+import { exists, git, read, write } from './helpers/fakes.js';
+import { builds, captures, fakePr, line, verdict, type FakePr, type Line, type Step } from './helpers/line.js';
+
+const autonomy = (level: number) => ({ autonomy: { level } });
+const main = (root: string) => git(root, ['rev-parse', 'main']);
+const spec = (root: string, folder: string, text: string): void => write(root, { [`specs/${folder}/a.md`]: text });
+const move = (root: string, from: string, to: string): void => fs.renameSync(path.join(root, 'specs', from, 'a.md'), path.join(root, 'specs', to, 'a.md'));
+const saved = ({ coordinator }: Line, id = 'a') => coordinator().store.get(id)!;
+/** Not a real token. Split, so that no scanner takes it for one. */
+const TOKEN = `gh${'p'}_${'a1B2'.repeat(9)}`;
+/** The same token as a JavaScript expression, so that the command line itself does not hold it. */
+const TOKEN_CODE = `'${TOKEN.slice(0, 4)}' + '${TOKEN.slice(4)}'`;
+
+/** A line whose project has a GitHub remote, with one pull request. */
+function published(config: Record<string, unknown>, overrides: Partial<FakePr> = {}): Line & { pr: FakePr } {
+  const { pr, exec } = fakePr(overrides);
+  const setup = line({ config, exec });
+  git(setup.root, ['remote', 'add', 'origin', 'https://github.com/o/r.git']);
+  return { ...setup, pr };
+}
+const merges = (pr: FakePr): number => pr.calls.filter((c) => c[1] === 'merge').length;
+const pushes = (pr: FakePr): string[][] => pr.calls.filter((c) => c[0] === 'push');
+
+describe('lowering autonomy to 0', () => {
+  it('refuses an approval', async () => {
+    const { root, coordinator } = line();
+    const [item] = await coordinator().run();
+    const before = main(root);
+    await expect(coordinator(autonomy(0)).approve('a', 'Ada', item!.headSha!)).rejects.toThrow(/level 0 only plans/);
+    expect(main(root)).toBe(before);
+  });
+
+  it('pauses a saved build, also when it is named', async () => {
+    const { harness, coordinator } = line();
+    harness.steps.builder = [() => ({ status: 'needs_input', error: 'a question' })];
+    expect((await coordinator().run())[0]!.state).toBe('building');
+    const calls = harness.calls.length;
+    await coordinator(autonomy(0)).run();
+    const [named] = await coordinator(autonomy(0)).run({ item: 'a' });
+    expect(named).toMatchObject({ state: 'building', waiting: expect.stringContaining('only plans') as string });
+    expect(harness.calls).toHaveLength(calls);
+    expect((await coordinator().run())[0]!.state).toBe('ready_for_approval');
+  });
+
+  it('neither sends waiting tracker updates nor closes merged work', async () => {
+    const { root, tracker, coordinator } = line();
+    const update = tracker.updateStatus.bind(tracker);
+    tracker.updateStatus = async () => Promise.reject(new Error('offline'));
+    const [item] = await coordinator().run();
+    tracker.updateStatus = update;
+    git(root, ['merge', '--quiet', '--no-ff', '--message', 'By hand', item!.branch!]);
+    const waiting = coordinator().store.pendingSync.length;
+    expect(waiting).toBeGreaterThan(0);
+    await coordinator(autonomy(0)).run();
+    expect(coordinator().store.pendingSync).toHaveLength(waiting);
+    expect(coordinator().store.get('a')!.state).toBe('ready_for_approval');
+  });
+});
+
+describe('approval', () => {
+  it('covers only the commit that was shown', async () => {
+    const { root, coordinator } = line();
+    const [item] = await coordinator().run();
+    const before = main(root);
+    await expect(coordinator().approve('a', 'Ada', 'f'.repeat(40))).rejects.toThrow(/changed while you decided/);
+    expect(coordinator().store.get('a')).toMatchObject({ state: 'ready_for_approval', headSha: item!.headSha });
+    expect(main(root)).toBe(before);
+  });
+
+  it('is refused when another run replaces the candidate during the question', async () => {
+    const { root, ctx, coordinator } = line();
+    write(root, { 'factory.yaml': 'version: 1\nproject: { name: sample }\n' });
+    fs.copyFileSync(path.join(ctx.packageRoot, 'presets', 'models', '2026-12.yaml'), path.join(root, 'models.yaml'));
+    const [item] = await coordinator().run();
+    const before = main(root);
+    const { store } = coordinator();
+    // The person sees the first commit. Before they answer, the saved state moves to another one.
+    let shown = false;
+    const log = ctx.out.log.bind(ctx.out);
+    ctx.out.log = (message = '') => {
+      log(message);
+      if (shown || !message.includes(item!.headSha!.slice(0, 12))) return;
+      shown = true;
+      store.put({ ...item!, headSha: 'e'.repeat(40) });
+    };
+    prompts.inject([true]);
+    await expect(runRun({ ...ctx, interactive: true }, { item: 'a', approve: true })).rejects.toThrow(/changed while you decided/);
+    expect(shown).toBe(true);
+    expect(main(root)).toBe(before);
+  });
+});
+
+describe('release', () => {
+  it('never pushes a commit that nobody reviewed', async () => {
+    const { pr, coordinator, tracker } = published(autonomy(2));
+    // The branch moves right after the verdict, before the release.
+    const update = tracker.updateStatus.bind(tracker);
+    let sneaked = '';
+    tracker.updateStatus = async (id, state) => {
+      if (state === 'ready_for_approval' && !sneaked) {
+        const { worktree } = coordinator().store.get('a')!;
+        write(worktree!, { 'work.txt': 'sneaked in\n' });
+        git(worktree!, ['commit', '--quiet', '--all', '--message', 'sneaked in']);
+        sneaked = git(worktree!, ['rev-parse', 'HEAD']);
+      }
+      return update(id, state);
+    };
+    const [item] = await coordinator().run();
+    // It went back for its own checks and review, and only then left this machine.
+    expect(item!.reviews.map((r) => r.sha)).toEqual([expect.not.stringMatching(sneaked), sneaked]);
+    expect(pushes(pr)).toEqual([['push', 'origin', `${sneaked}:refs/heads/factory/a`]]);
+  });
+
+  it('does not merge before the checks of the pull request reported', async () => {
+    const setup = published(autonomy(4), { checks: { code: 1, stderr: "no checks reported on the 'factory/a' branch" } });
+    const [item] = await setup.coordinator().run();
+    expect(item!.state).toBe('ready_for_approval');
+    expect(item!.waiting).toMatch(/check/);
+    expect(merges(setup.pr)).toBe(0);
+    setup.pr.checks = { code: 8, stderr: '' };
+    await setup.coordinator().run();
+    expect(merges(setup.pr)).toBe(0);
+    setup.pr.checks = { code: 0, stderr: '' };
+    expect((await setup.coordinator().run())[0]).toMatchObject({ state: 'completed', mergeSha: 'c'.repeat(40) });
+  });
+
+  it('merges without checks only where the project says that it has none', async () => {
+    const config = { ...autonomy(4), checks: { required: { test: [process.execPath, '--version'] }, require_pr_checks: false } };
+    const none = published(config, { checks: { code: 1, stderr: 'no checks reported' } });
+    expect((await none.coordinator().run())[0]!.state).toBe('completed');
+    const failing = published(config, { checks: { code: 1, stderr: 'some checks failed' } });
+    expect((await failing.coordinator().run())[0]!.state).toBe('ready_for_approval');
+    expect(merges(failing.pr)).toBe(0);
+  });
+
+  it.each<[string, Partial<FakePr>, RegExp]>([
+    ['with extra commits', { headRefOid: 'd'.repeat(40) }, /dddddddddddd/],
+    ['into another branch', { baseRefName: 'staging' }, /staging/],
+  ])('does not count a pull request that was merged %s', async (_why, change, reason) => {
+    const setup = published(autonomy(2));
+    await setup.coordinator().run();
+    Object.assign(setup.pr, { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) }, ...change });
+    await setup.coordinator().run();
+    expect(saved(setup).state).toBe('blocked');
+    expect(saved(setup).blockedReason).toMatch(reason);
+    expect(exists(setup.root, 'specs', 'blocked', 'a.md')).toBe(true);
+  });
+
+  it('does not merge a pull request that was retargeted', async () => {
+    const setup = published(autonomy(2));
+    const [item] = await setup.coordinator().run();
+    setup.pr.baseRefName = 'staging';
+    await expect(setup.coordinator().approve('a', 'Ada', item!.headSha!)).rejects.toThrow(/staging/);
+    expect(merges(setup.pr)).toBe(0);
+  });
+});
+
+describe('credentials in raw output', () => {
+  it('keeps the output of a failed setup out of the tracker and the token out of everything', async () => {
+    const setup = line({ config: { checks: { setup: [[process.execPath, '-e', `console.error('registry said no: ' + ${TOKEN_CODE}); process.exit(1)`]] } } });
+    const [item] = await setup.coordinator().run();
+    expect(item!.state).toBe('blocked');
+    expect(item!.blockedReason).toContain('registry said no: [redacted]');
+    const note = read(setup.root, 'specs', 'blocked', 'a.md');
+    expect(note).not.toContain('[redacted]');
+    expect(note).toContain('sfactory status');
+    expect(item!.history.at(-1)!.reason).not.toContain('[redacted]');
+    expect(read(setup.root, '.factory', 'state.json')).not.toContain(TOKEN);
+  });
+
+  it('gives the tracker a summary when an agent fails', async () => {
+    const setup = line();
+    setup.harness.steps.builder = [() => ({ status: 'failed', error: `401 for ${TOKEN} at https://user:hunter2hunter2@host/x` })];
+    const [item] = await setup.coordinator().run();
+    expect(item!.blockedReason).toContain('401 for [redacted]');
+    expect(item!.blockedReason).not.toContain('hunter2');
+    expect(read(setup.root, 'specs', 'blocked', 'a.md')).not.toContain('401');
+    expect(read(setup.root, '.factory', 'state.json')).not.toContain(TOKEN);
+  });
+
+  it('cleans check output before it is saved and sent to the builder', async () => {
+    const code = `const ok = require('fs').existsSync('ok.txt'); if (!ok) console.log('using ' + ${TOKEN_CODE}); process.exit(ok ? 0 : 1)`;
+    const setup = line({ config: { checks: { required: { test: [process.execPath, '-e', code] } } } });
+    setup.harness.steps.builder = [builds({ 'a.txt': 'x\n' }), builds({ 'ok.txt': 'x\n' })];
+    await setup.coordinator().run();
+    const repair = setup.harness.calls.filter((c) => c.role === 'builder')[1]!;
+    expect(repair.prompt).toContain('using [redacted]');
+    expect(repair.prompt).not.toContain(TOKEN);
+    expect(read(setup.root, '.factory', 'state.json')).not.toContain(TOKEN);
+  });
+
+  it('cleans what a reviewer quotes', async () => {
+    const setup = line();
+    setup.harness.steps.reviewer = [(r) => ({ output: { ...(verdict('PASS')(r).output as object), summary: `Found ${TOKEN} in a log.` } })];
+    expect((await setup.coordinator().run())[0]!.reviews[0]!.summary).toBe('Found [redacted] in a log.');
+  });
+});
+
+describe('the queue', () => {
+  it('saves only the item it takes', async () => {
+    const setup = line({ specs: { a: '---\npriority: 1\n---\n# First', b: '# Second' } });
+    await setup.coordinator().run({ once: true });
+    expect(setup.coordinator().store.items().map((i) => i.id)).toEqual(['a']);
+  });
+
+  it('builds nothing that is no longer ready', async () => {
+    const setup = line();
+    await setup.coordinator(autonomy(0)).run();
+    expect(saved(setup)).toMatchObject({ state: 'planning', claimed: false });
+    spec(setup.root, 'inbox', '---\nstatus: draft\n---\n# Add a thing\n\nMake it work.\n');
+    expect(await setup.coordinator().run()).toEqual([]);
+    expect(await setup.coordinator().preview()).toEqual([]);
+    expect(setup.harness.roles()).toEqual(['architect']);
+  });
+
+  it('plans and classifies again when the request changed before it was claimed', async () => {
+    const setup = line();
+    await setup.coordinator(autonomy(0)).run();
+    expect(saved(setup).risk).toBe('yellow');
+    spec(setup.root, 'inbox', '# Add a thing\n\nAlso change the payment total.\n');
+    expect((await setup.coordinator().preview())[0]).toMatchObject({ risk: 'red', slot: 'high-stakes-coder' });
+    const [item] = await setup.coordinator().run();
+    expect(item).toMatchObject({ risk: 'red', humanReview: true, slot: 'high-stakes-coder', state: 'ready_for_approval' });
+    expect(setup.harness.roles()).toEqual(['architect', 'architect', 'builder', 'reviewer']);
+    expect(setup.harness.calls[1]!.prompt).toContain('payment total');
+    expect(setup.harness.calls[2]!.prompt).toContain('payment total');
+  });
+
+  it('goes on with the others when one item cannot resume', async () => {
+    const setup = line({ specs: { a: '# Add a thing', b: '# Second' } });
+    setup.harness.steps.reviewer = [verdict('REVISE'), verdict('REVISE'), verdict('REVISE')];
+    await setup.coordinator().run({ once: true });
+    expect(saved(setup).state).toBe('blocked');
+    move(setup.root, 'blocked', 'inbox');
+    expect((await setup.coordinator().run()).map((i) => i.id)).toEqual(['b']);
+    expect(setup.ctx.text()).toContain('cannot resume');
+  });
+});
+
+describe('resuming with another request', () => {
+  const blockedBuild = async (): Promise<Line> => {
+    const setup = line({ config: { checks: { required: { test: [process.execPath, '-e', "process.exit(require('fs').existsSync('ok.txt') ? 0 : 1)"] } } } });
+    await setup.coordinator().run();
+    expect(saved(setup)).toMatchObject({ state: 'blocked', risk: 'green', headSha: expect.any(String) as string });
+    return setup;
+  };
+
+  it.each(['inbox', 'blocked'])('starts over from the %s folder with a new class, plan and branch', async (folder) => {
+    const setup = await blockedBuild();
+    const old = saved(setup);
+    if (folder === 'inbox') move(setup.root, 'blocked', 'inbox');
+    spec(setup.root, folder, '# Add a login\n\nCheck the password.\n');
+    setup.harness.steps.builder = [builds({ 'ok.txt': 'x\n' })];
+    const [item] = await setup.coordinator().run(folder === 'inbox' ? {} : { item: 'a' });
+    expect(item).toMatchObject({ title: 'Add a login', risk: 'red', slot: 'high-stakes-coder', humanReview: true, state: 'ready_for_approval', branch: 'factory/a-2' });
+    expect(setup.harness.calls.filter((c) => c.role === 'architect')).toHaveLength(2);
+    // Nothing of the old candidate is in the new one, and nothing of it is lost.
+    expect(git(setup.root, ['ls-tree', '--name-only', item!.headSha!])).not.toContain('work.txt');
+    expect(git(setup.root, ['rev-parse', 'factory/a'])).toBe(old.headSha);
+    expect(exists(setup.root, '.factory', 'artifacts', 'a', 'superseded-1', 'plan.md')).toBe(true);
+  });
+
+  it('continues the old candidate when the request is the same', async () => {
+    const setup = await blockedBuild();
+    setup.harness.steps.builder = [builds({ 'ok.txt': 'x\n' })];
+    expect((await setup.coordinator().run({ item: 'a' }))[0]).toMatchObject({ state: 'ready_for_approval', branch: 'factory/a' });
+    expect(setup.harness.calls.filter((c) => c.role === 'architect')).toHaveLength(1);
+  });
+
+  it('asks for a new item once the old request was reviewed', async () => {
+    const setup = line();
+    setup.harness.steps.reviewer = [verdict('BLOCKED')];
+    await setup.coordinator().run();
+    spec(setup.root, 'blocked', '# Add a login\n');
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/Put the new scope into a new item/);
+    expect(saved(setup)).toMatchObject({ state: 'blocked', title: 'Add a thing' });
+  });
+});
+
+describe('the visual gate', () => {
+  const pass: Step = verdict('PASS');
+  const ui = (step: Step): Line => {
+    const setup = line();
+    setup.harness.steps.builder = [builds({ 'work.txt': 'x\n', 'src/Button.tsx': 'export const Button = () => null;\n' }, { family: 'anthropic' })];
+    setup.harness.steps['visual-reviewer'] = [step];
+    return setup;
+  };
+  const answeredBy = (family: string): Step => (r) => {
+    captures(r);
+    return { ...pass(r), family };
+  };
+
+  it('rejects a judge from the family of the author', async () => {
+    const [item] = await ui(answeredBy('anthropic')).coordinator().run();
+    expect(item!.state).toBe('blocked');
+    expect(item!.blockedReason).toContain('anthropic');
+    expect(item!.visual).toBeUndefined();
+  });
+
+  it('records which family really judged', async () => {
+    const [item] = await ui(answeredBy('deepseek')).coordinator().run();
+    expect(item).toMatchObject({ state: 'ready_for_approval', visual: { verdict: 'PASS', family: 'deepseek' } });
+  });
+
+  const damage = (r: DispatchRequest): void => {
+    captures(r);
+    write(/--out "([^"]+)"/.exec(r.prompt)![1]!, { 'capture.json': '{' });
+  };
+  it.each<[string, (r: DispatchRequest) => void]>([
+    ['nothing was captured', () => undefined],
+    ['the manifest is damaged', damage],
+    ['a step failed', (r) => captures(r, { status: 'failed', failures: [{ step: 'Save' }] })],
+    ['the captures show another commit', (r) => captures(r, { commit: 'b'.repeat(40) })],
+    ['the checkout had changes', (r) => captures(r, { dirty: true })],
+    ['a size is missing', (r) => captures(r, { shots: [{ viewport: '1440x900', file: '1440x900-01-home.png' }] })],
+    ['a file is missing', (r) => captures(r, {}, true)],
+    ['a file is outside of the folder', (r) => captures(r, { shots: ['1440x900', '390x844'].map((viewport) => ({ viewport, file: '../../spec.md' })) })],
+  ])('never accepts PASS when %s', async (_why, capture) => {
+    const setup = ui((r) => {
+      capture(r);
+      return pass(r);
+    });
+    const [item] = await setup.coordinator().run();
+    expect(setup.harness.roles()).toContain('visual-reviewer');
+    expect(item!.state).toBe('blocked');
+    expect(item!.visual).toBeUndefined();
+  });
+});
+
+describe('judges with their own worktree', () => {
+  /** Like T3 Code: every thread without an id gets a new worktree. */
+  const t3 = (tamper?: (cwd: string) => void, lost = false): Line => {
+    const setup = line();
+    const { harness, root } = setup;
+    harness.managesWorktrees = true;
+    const dispatch = harness.dispatch.bind(harness);
+    let n = 0;
+    harness.dispatch = async (request) => {
+      let { cwd } = request;
+      if (request.worktree) {
+        cwd = path.join(root, '.factory', `t3-${++n}`);
+        const branch = lost && request.role === 'reviewer' ? 'elsewhere' : request.worktree.branch;
+        git(root, ['worktree', 'add', '--quiet', '-b', branch, cwd, request.worktree.base]);
+      }
+      const answer = await dispatch({ ...request, cwd });
+      if (request.role === 'reviewer') tamper?.(cwd);
+      return { ...answer, threadId: request.threadId ?? `thread-${n}` };
+    };
+    return setup;
+  };
+
+  it('accepts a judge that left its checkout alone', async () => {
+    expect((await t3().coordinator().run())[0]!.state).toBe('ready_for_approval');
+  });
+
+  it.each<[string, (cwd: string) => void]>([
+    ['edits', (cwd) => write(cwd, { 'work.txt': 'helpful fix\n' })],
+    ['adds a file', (cwd) => write(cwd, { 'extra.txt': 'x\n' })],
+    ['commits', (cwd) => void git(cwd, ['commit', '--quiet', '--allow-empty', '--message', 'x'])],
+  ])('rejects a judge that %s there', async (_what, tamper) => {
+    const [item] = await t3(tamper).coordinator().run();
+    expect(item).toMatchObject({ state: 'blocked', reviews: [] });
+    expect(item!.blockedReason).toMatch(/changed/);
+  });
+
+  it('rejects a judge whose checkout cannot be found', async () => {
+    const [item] = await t3(undefined, true).coordinator().run();
+    expect(item).toMatchObject({ state: 'blocked', reviews: [] });
+    expect(item!.blockedReason).toContain('not found');
+  });
+});
+
+describe('tracker updates', () => {
+  it('stay in order behind one that failed', async () => {
+    const { tracker, coordinator, root } = line();
+    const update = tracker.updateStatus.bind(tracker);
+    const complete = tracker.complete.bind(tracker);
+    const sent: string[] = [];
+    let offline = true;
+    tracker.updateStatus = async (id, state) => {
+      if (offline) throw new Error('offline');
+      sent.push(state);
+      return update(id, state);
+    };
+    tracker.complete = async (id, summary) => {
+      sent.push('completed');
+      return complete(id, summary);
+    };
+    const [item] = await coordinator().run();
+    // Status updates still fail when the merge is reported.
+    await coordinator().approve('a', 'Ada', item!.headSha!);
+    expect(sent).toEqual([]);
+    offline = false;
+    await coordinator().run();
+    expect(sent.at(-1)).toBe('completed');
+    expect(sent.filter((s) => s === 'completed')).toHaveLength(1);
+    expect(coordinator().store.pendingSync).toEqual([]);
+    expect(exists(root, 'specs', 'completed', 'a.md')).toBe(true);
+    expect(exists(root, 'specs', 'active', 'a.md')).toBe(false);
+  });
+
+  it('catch up within a run as soon as the tracker answers again', async () => {
+    const { tracker, coordinator } = line();
+    const update = tracker.updateStatus.bind(tracker);
+    let failures = 1;
+    tracker.updateStatus = async (id, state) => (failures-- > 0 ? Promise.reject(new Error('blip')) : update(id, state));
+    await coordinator().run();
+    expect(coordinator().store.pendingSync).toEqual([]);
+  });
+});
+
+describe('the review limit', () => {
+  const invalid: Step = () => ({ reply: 'Looks good to me!' });
+
+  it('counts answers that cannot be used', async () => {
+    const { harness, coordinator } = line();
+    harness.steps.reviewer = [invalid, (r) => ({ output: { ...(verdict('PASS')(r).output as object), reviewed_sha: 'f'.repeat(40) } }), invalid];
+    await coordinator().run();
+    await coordinator().run({ item: 'a' });
+    const [item] = await coordinator().run({ item: 'a' });
+    expect(item).toMatchObject({ state: 'blocked', reviewAttempts: 3, reviews: [] });
+    await expect(coordinator().run({ item: 'a' })).rejects.toThrow(/cannot resume/);
+    expect(harness.roles().filter((r) => r === 'reviewer')).toHaveLength(3);
+  });
+
+  it('is saved before the reviewer starts', async () => {
+    const { harness, coordinator } = line();
+    let during: number | undefined;
+    harness.steps.reviewer = [(r) => {
+      during = coordinator().store.get('a')!.reviewAttempts;
+      return verdict('PASS')(r);
+    }];
+    await coordinator().run();
+    expect(during).toBe(1);
+  });
+
+  it('is not spent while a person has not answered, or when no review took place', async () => {
+    const { harness, coordinator } = line();
+    harness.steps.reviewer = [() => ({ status: 'manual', instructions: '' }), () => ({ status: 'manual', instructions: '' }), () => ({ status: 'failed', error: 'not signed in' })];
+    await coordinator().run();
+    await coordinator().run();
+    await coordinator().run();
+    const [item] = await coordinator().run({ item: 'a' });
+    expect(item).toMatchObject({ state: 'ready_for_approval', reviewAttempts: 1, reviews: [{ kind: 'full' }] });
+    // The same step, so the same answer file.
+    expect(new Set(harness.calls.filter((c) => c.role === 'reviewer').map((c) => path.basename(c.resultFile)))).toEqual(new Set(['review-1.json']));
+  });
+});
+
+describe('usage during a run', () => {
+  it('honors a cap that is recorded while the factory is working', async () => {
+    const { harness, coordinator } = line();
+    const running = coordinator();
+    harness.steps.architect = [(): ReturnType<Step> => {
+      // Another process: sfactory budget --set
+      for (const plan of ['claude', 'codex', 'antigravity', 'deepseek']) coordinator().usage.setUsed(plan, 80);
+      return { reply: 'Plan.' };
+    }];
+    const [item] = await running.run();
+    expect(item!.state).toBe('building');
+    expect(item!.waiting).toMatch(/cap/);
+    expect(harness.roles()).toEqual(['architect']);
+    expect(coordinator().usage.isCapped('claude')).toBe(true);
+  });
+});

@@ -1,5 +1,6 @@
 import type { Exec } from '../util/exec.js';
 import { failureText } from '../util/exec.js';
+import { redact } from '../util/redact.js';
 import type { CheckResult } from './state.js';
 
 const OUTPUT_LIMIT = 4000;
@@ -22,7 +23,7 @@ export async function runChecks(
       command,
       passed,
       durationMs: Date.now() - started,
-      ...(passed ? {} : { output: `${result.stdout}\n${result.stderr}`.trim().slice(-OUTPUT_LIMIT) || failureText(result) }),
+      ...(passed ? {} : { output: redact(`${result.stdout}\n${result.stderr}`.trim(), env).slice(-OUTPUT_LIMIT) || failureText(result) }),
     });
   }
   return results;

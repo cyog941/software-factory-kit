@@ -64,6 +64,33 @@ describe('init --yes', () => {
     expect(exists(root, 'specs', 'inbox', 'example-form-retry.md')).toBe(false);
   });
 
+  it('describes and serves the configuration it keeps, not the options of this call', async () => {
+    const { root, ctx } = await project({ tracker: 'linear', trackerProject: 'ENG', tier: 'pro', autonomy: 2, harnesses: ['codex'] });
+    fs.rmSync(path.join(root, 'FACTORY.md'));
+    fs.rmSync(path.join(root, 'models.yaml'));
+    fs.rmSync(path.join(root, '.agents'), { recursive: true, force: true });
+    fs.rmSync(path.join(root, '.codex'), { recursive: true, force: true });
+    write(root, { 'factory.yaml': read(root, 'factory.yaml').replace('file: models.yaml', 'file: config/models.yaml') });
+
+    const again = await runInit(ctx, { yes: true, tracker: 'github', trackerProject: 'o/r', tier: 'full', autonomy: 4 });
+    const manual = read(root, 'FACTORY.md');
+    expect(manual).toContain('Linear issues with the label');
+    expect(manual).not.toContain('GitHub issues');
+    expect(manual).toContain('Assisted');
+    expect(again.kept).toContain('factory.yaml');
+    expect(exists(root, 'models.yaml')).toBe(false);
+    expect(loadModelsConfig(root, loadFactoryConfig(root)).preset).toBe(preset.preset);
+    // The agents that the configuration names, not the ones that happen to be detected.
+    expect(exists(root, '.codex', 'skills', 'ship', 'SKILL.md') || exists(root, '.agents', 'skills', 'ship', 'SKILL.md')).toBe(true);
+    expect(exists(root, '.claude', 'skills')).toBe(false);
+  });
+
+  it('writes nothing when the configuration it would keep is damaged', async () => {
+    const root = tempRepo({ 'factory.yaml': 'version: 1\nnonsense: true\n' });
+    await expect(runInit(testContext({ cwd: root }), { yes: true })).rejects.toThrow(/factory\.yaml/);
+    expect(git(root, ['status', '--porcelain'])).toBe('');
+  });
+
   it('configures each tracker', async () => {
     const linear = await project({ tracker: 'linear', trackerProject: 'ENG', tier: 'full', autonomy: 3, harnesses: ['t3'] }, { which: commands('t3') });
     expect(loadFactoryConfig(linear.root)).toMatchObject({

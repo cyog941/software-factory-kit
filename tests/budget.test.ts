@@ -1,7 +1,11 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { UsageLedger, clutterGateAvailable, handoffAdvice, nextReview, parsePlanSetting } from '../src/core/budget.js';
-import { factoryConfig, item, read, review, tempDir, write } from './helpers/fakes.js';
+import { factoryConfig, item, packageRoot, read, review, tempDir, write } from './helpers/fakes.js';
 
 const DAY = 86_400_000;
 
@@ -81,6 +85,35 @@ describe('plan usage', () => {
     expect(open).toThrow(/unexpected format/);
   });
 
+  it('sees and keeps what another process recorded', () => {
+    const { usage, open } = ledger({ claude: {}, codex: {} });
+    const other = open();
+    usage.recordCall('claude', { costUsd: 1 });
+    other.setUsed('claude', 85);
+    expect(usage.isCapped('claude')).toBe(true);
+    usage.recordCall('claude', { costUsd: 1 });
+    other.recordCall('codex');
+    expect(open().status('claude')).toMatchObject({ usedPct: 85, calls: 2, costUsd: 2, capped: true });
+    expect(open().status('codex').calls).toBe(1);
+  });
+
+  it('loses no update when processes write at the same time', async () => {
+    const dir = tempDir();
+    const source = fs.readFileSync(path.join(packageRoot, 'src', 'util', 'fs.ts'), 'utf8');
+    const options = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
+    write(dir, {
+      'count.json': '0',
+      'fs.mjs': ts.transpileModule(source, { compilerOptions: options }).outputText,
+      'writer.mjs': `
+        import fs from 'node:fs';
+        import { withFileLock } from './fs.mjs';
+        for (let i = 0; i < 20; i++) withFileLock('count.json', () => fs.writeFileSync('count.json', String(Number(fs.readFileSync('count.json', 'utf8')) + 1)));`,
+    });
+    await Promise.all([1, 2, 3].map(() => promisify(execFile)(process.execPath, ['writer.mjs'], { cwd: dir })));
+    expect(read(dir, 'count.json')).toBe('60');
+    expect(fs.existsSync(path.join(dir, 'count.json.lock'))).toBe(false);
+  }, 60_000);
+
   it('parses --set values', () => {
     expect(parsePlanSetting('claude=45')).toEqual({ plan: 'claude', usedPct: 45 });
     expect(parsePlanSetting('codex=12.5%')).toEqual({ plan: 'codex', usedPct: 12.5 });
@@ -99,6 +132,11 @@ describe('review limits', () => {
     work.reviews.push(review({ kind: 'followup' }));
     expect(nextReview(work, 2)).toMatchObject({ allowed: false });
     expect(nextReview(work, 99)).toMatchObject({ allowed: false });
+  });
+
+  it('counts attempts that gave no usable verdict', () => {
+    expect(nextReview(item({ reviewAttempts: 1 }), 2)).toEqual({ allowed: true, kind: 'followup' });
+    expect(nextReview(item({ reviewAttempts: 3, reviews: [review()] }), 2)).toMatchObject({ allowed: false });
   });
 
   it('can be configured lower', () => {

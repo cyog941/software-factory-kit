@@ -46,8 +46,10 @@ async function approve(ctx: Context, coordinator: Awaited<ReturnType<typeof crea
   if (!item) throw new FactoryError(`There is no item "${id}". See "sfactory status".`);
   if (!ctx.interactive) throw new FactoryError('Approval needs a person at a terminal. Agents and scripts cannot approve work.');
   const review = item.reviews.at(-1);
+  // Approval covers the commit shown here, whatever the saved state says after the question.
+  const shown = item.headSha ?? 'none';
   ctx.out.log(`${item.id}: ${item.title}
-  commit    ${item.headSha ?? 'none'}
+  commit    ${shown}
   size      ${plural(item.changedLines ?? 0, 'line')} in ${plural(item.changedFiles?.length ?? 0, 'file')}
   risk      ${item.risk}
   review    ${review ? `${review.verdict} by ${review.model} (${review.family}). ${review.summary}` : 'none'}
@@ -55,5 +57,5 @@ async function approve(ctx: Context, coordinator: Awaited<ReturnType<typeof crea
   const answer = (await prompts({ type: 'confirm', name: 'ok', message: 'Approve this commit and merge it?', initial: false })) as { ok?: boolean };
   if (!answer.ok) throw new FactoryError('Not approved. Nothing was changed.');
   const who = (await ctx.exec('git', ['config', 'user.name'], { cwd: ctx.cwd })).stdout.trim();
-  return coordinator.approve(id, who || 'a person at the terminal');
+  return coordinator.approve(id, who || 'a person at the terminal', shown);
 }

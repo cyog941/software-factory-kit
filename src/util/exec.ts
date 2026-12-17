@@ -1,5 +1,6 @@
 import spawn from 'cross-spawn';
 import { spawn as nodeSpawn } from 'node:child_process';
+import { redact } from './redact.js';
 
 export interface ExecOptions {
   cwd?: string;
@@ -90,8 +91,8 @@ export const realExec: Exec = (command, args, options = {}) =>
     child.stdin?.end(options.input ?? '');
   });
 
-/** First useful line of a failed command, for error messages. */
+/** Last useful lines of a failed command, for error messages. Redacted before it is shortened. */
 export function failureText(result: ExecResult): string {
-  const text = (result.stderr.trim() || result.stdout.trim()).split(/\r?\n/).filter(Boolean);
+  const text = redact(result.stderr.trim() || result.stdout.trim()).split(/\r?\n/).filter(Boolean);
   return text.slice(-3).join(' ').slice(0, 500) || `exit code ${result.code}`;
 }

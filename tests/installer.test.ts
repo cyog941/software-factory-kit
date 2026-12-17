@@ -115,6 +115,29 @@ describe('installing skills', () => {
     expect(results.find((r) => r.skill === 'dessa')).toMatchObject({ status: 'conflict', detail: expect.stringContaining('already links to') as string });
   });
 
+  it('replaces links to another copy of this package, and nothing that only mentions it', () => {
+    const root = tempDir();
+    const skills = path.join(root, '.claude', 'skills');
+    const ours = '{"name":"@cyog941/software-factory"}';
+    write(root, {
+      'old/package.json': ours, 'old/skills/ship/SKILL.md': '',
+      // A project that depends on the package, and a skill of another name inside the package.
+      'app/package.json': '{"name":"app","devDependencies":{"@cyog941/software-factory":"1.0.0"}}', 'app/skills/dessa/SKILL.md': '',
+      'old/skills/my-own/SKILL.md': '',
+      'broken/package.json': `{ "name": "@cyog941/software-factory"`, 'broken/skills/demo-video/SKILL.md': '',
+    });
+    fs.mkdirSync(skills, { recursive: true });
+    const link = (target: string, name: string): void => fs.symlinkSync(path.join(root, target), path.join(skills, name), 'junction');
+    link('old/skills/ship', 'ship');
+    link('app/skills/dessa', 'dessa');
+    link('old/skills/my-own', 'visual-review');
+    link('broken/skills/demo-video', 'demo-video');
+    const results = installSkills(testContext(), { harnesses: ['claude'], scope: 'project', root })[0]!.dirs[0]!.results;
+    const status = Object.fromEntries(results.map((r) => [r.skill, r.status]));
+    expect(status).toMatchObject({ ship: 'updated', dessa: 'conflict', 'visual-review': 'conflict', 'demo-video': 'conflict' });
+    expect(fs.realpathSync(path.join(skills, 'dessa'))).toBe(fs.realpathSync(path.join(root, 'app/skills/dessa')));
+  });
+
   it('copies when it runs from the temporary npx folder', () => {
     expect(isTemporaryInstall('/home/x/.npm/_npx/abc/node_modules/pkg')).toBe(true);
     expect(isTemporaryInstall('D:\\cache\\_npx\\abc\\node_modules\\pkg')).toBe(true);

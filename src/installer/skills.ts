@@ -103,7 +103,7 @@ function installSkill(
     const destination = fs.existsSync(target) ? fs.realpathSync(target) : undefined;
     if (destination === fs.realpathSync(source) && !options.copy) return { status: 'unchanged' };
     // Replace dead links and links to another copy of this package. Anything else is the user's.
-    const ours = destination === undefined || isOurSkillSource(destination);
+    const ours = destination === undefined || isOurSkillSource(destination, path.basename(source));
     if (!ours) return { status: 'conflict', detail: `already links to ${destination}` };
     fs.unlinkSync(target);
     status = 'updated';
@@ -126,9 +126,16 @@ function installSkill(
   return { status, method: linkDir(source, target, options) };
 }
 
-function isOurSkillSource(dir: string): boolean {
-  const manifest = readIfExists(path.join(dir, '..', '..', 'package.json'));
-  return manifest !== undefined && manifest.includes('"@cyog941/software-factory"');
+/** True only for skills/<skill> inside a copy of this package, not inside a project that depends on it. */
+function isOurSkillSource(dir: string, skill: string): boolean {
+  const skills = path.dirname(dir);
+  if (path.basename(dir) !== skill || path.basename(skills) !== 'skills') return false;
+  try {
+    const manifest = JSON.parse(readIfExists(path.join(path.dirname(skills), 'package.json')) ?? '') as { name?: unknown } | null;
+    return manifest?.name === '@cyog941/software-factory';
+  } catch {
+    return false;
+  }
 }
 
 export function installSkills(ctx: Context, options: InstallOptions & { symlink?: Symlink }): InstallReport[] {

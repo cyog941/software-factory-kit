@@ -60,6 +60,8 @@ checks:
   setup: {{setup}}
   required: {{checks}}
   timeout_minutes: 15
+  # Levels 3 and 4 wait for the checks of the pull request. false only if the repository has no CI.
+  require_pr_checks: true
 
 # auto applies the visual gate to user interface work only.
 visual:

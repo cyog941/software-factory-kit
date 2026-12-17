@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isMap, parseDocument } from 'yaml';
 import type { ItemState } from '../core/state.js';
 import { FactoryError } from '../util/errors.js';
-import { isDirectory, readIfExists, writeFileAtomic } from '../util/fs.js';
+import { isDirectory, isFile, readIfExists, writeFileAtomic } from '../util/fs.js';
 import { STATE_TEXT, byPriority, type TrackerAdapter, type TrackerHealth, type WorkItem } from './types.js';
 
 export const SPEC_FOLDERS = ['inbox', 'active', 'completed', 'blocked'] as const;
@@ -47,6 +47,16 @@ export function parseSpec(text: string, fileName: string): { item: WorkItem; dra
   };
 }
 
+/**
+ * Specs often arrive with a pull or a pull request. A link in them could point at any file on this
+ * machine, and its content would be sent to an agent, so only real files and folders count.
+ */
+function refuseLink(target: string): void {
+  if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new FactoryError(`${target} is a link. Specs must be regular files in regular folders. Replace it with the file itself.`);
+  }
+}
+
 /** Work as Markdown files: specs/inbox → active → completed or blocked. No account needed. */
 export class LocalSpecsAdapter implements TrackerAdapter {
   readonly name = 'local';
@@ -57,14 +67,21 @@ export class LocalSpecsAdapter implements TrackerAdapter {
   ) {}
 
   private specs(folders: readonly SpecFolder[] = SPEC_FOLDERS): SpecFile[] {
+    refuseLink(this.dir);
     const specs = folders.flatMap((folder) => {
       const dir = path.join(this.dir, folder);
+      refuseLink(dir);
       if (!isDirectory(dir)) return [];
       return fs
         .readdirSync(dir)
         .filter((name) => name.toLowerCase().endsWith('.md') && name.toLowerCase() !== 'readme.md')
         .sort()
-        .map((name) => ({ folder, file: path.join(dir, name), ...parseSpec(readIfExists(path.join(dir, name)) ?? '', name) }));
+        .map((name) => {
+          const file = path.join(dir, name);
+          refuseLink(file);
+          if (!isFile(file)) throw new FactoryError(`${file} is not a regular file. Remove or rename it.`);
+          return { folder, file, ...parseSpec(readIfExists(file) ?? '', name) };
+        });
     });
     const ids = new Map<string, string>();
     for (const spec of specs) {

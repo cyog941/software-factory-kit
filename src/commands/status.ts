@@ -1,6 +1,6 @@
 import pc from '../util/color.js';
 import type { Context } from '../context.js';
-import { UsageLedger, handoffAdvice } from '../core/budget.js';
+import { UsageLedger, handoffAdvice, reviewsUsed } from '../core/budget.js';
 import { ITEM_STATES, type FactoryItem, type ItemState } from '../core/state.js';
 import { Store } from '../core/store.js';
 import { createTracker } from '../trackers/index.js';
@@ -51,7 +51,7 @@ export async function runStatus(ctx: Context, options: { json?: boolean } = {}):
           return [
             i.id,
             (COLORS[i.state] ?? String)(i.state),
-            `${i.reviews.length}/${1 + config.review.followup_reviews}`,
+            `${reviewsUsed(i)}/${1 + config.review.followup_reviews}`,
             `${i.modelCalls}/${config.budget.max_model_calls}`,
             handoffAdvice(turns, config.handoff) === 'continue' ? String(turns) : pc.yellow(`${turns} (hand off)`),
             i.title.slice(0, 50),

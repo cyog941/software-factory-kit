@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { DispatchRequest } from '../src/harnesses/types.js';
 import { exists, git, read, write } from './helpers/fakes.js';
-import { builds, finding, line, verdict, type Step } from './helpers/line.js';
+import { builds, fakePr, finding, line, verdict, type Step } from './helpers/line.js';
 
 const autonomy = (level: number) => ({ autonomy: { level } });
 const main = (root: string) => git(root, ['rev-parse', 'main']);
@@ -33,14 +33,14 @@ describe('the happy path', () => {
   it('merges after a person approves', async () => {
     const { root, coordinator } = line();
     const [item] = await coordinator().run();
-    const done = await coordinator().approve('a', 'Ada');
+    const done = await coordinator().approve('a', 'Ada', item!.headSha!);
     expect(done).toMatchObject({ state: 'completed', approval: { by: 'Ada', sha: item!.headSha } });
     expect(main(root)).toBe(done.mergeSha);
     expect(read(root, 'work.txt')).toBe('version 1\n');
     expect(git(root, ['status', '--porcelain'])).toBe('');
     expect(read(root, 'specs', 'completed', 'a.md')).toContain('Approved by Ada');
     expect(exists(root, '.factory', 'worktrees', 'a')).toBe(false);
-    await expect(coordinator().approve('a', 'Ada')).rejects.toThrow(/nothing to approve/);
+    await expect(coordinator().approve('a', 'Ada', item!.headSha!)).rejects.toThrow(/nothing to approve/);
   });
 
   it('notices a merge made by hand', async () => {
@@ -115,30 +115,15 @@ describe('autonomy', () => {
   });
 
   it('level 2 opens one pull request, and completes when a person merges it', async () => {
-    const gh: string[][] = [];
-    let merged = false;
-    const { root, coordinator } = line({
-      config: autonomy(2),
-      exec: ({ exec }) => async (command, args, options) => {
-        if (command === 'gh') {
-          gh.push([...args]);
-          const stdout = args[1] === 'create' ? 'https://github.com/o/r/pull/5\n' : JSON.stringify(merged ? { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } } : { state: 'OPEN' });
-          return { code: 0, stdout, stderr: '' };
-        }
-        if (args[0] === 'push') {
-          gh.push(['push', ...args.slice(1)]);
-          return { code: 0, stdout: '', stderr: '' };
-        }
-        return exec(command, args, options);
-      },
-    });
+    const { pr, exec } = fakePr();
+    const { root, coordinator } = line({ config: autonomy(2), exec });
     git(root, ['remote', 'add', 'origin', 'https://github.com/o/r.git']);
     const [item] = await coordinator().run();
     expect(item).toMatchObject({ state: 'ready_for_approval', pr: { number: 5 } });
-    expect(gh[0]).toEqual(['push', '--set-upstream', 'origin', 'factory/a']);
-    expect(gh.filter((a) => a[1] === 'create')).toHaveLength(1);
-    expect(gh.filter((a) => a[1] === 'merge')).toHaveLength(0);
-    merged = true;
+    expect(pr.calls[0]).toEqual(['push', 'origin', `${item!.headSha}:refs/heads/factory/a`]);
+    expect(pr.calls.filter((a) => a[1] === 'create')).toHaveLength(1);
+    expect(pr.calls.filter((a) => a[1] === 'merge')).toHaveLength(0);
+    Object.assign(pr, { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } });
     await coordinator().run();
     expect(coordinator().store.get('a')).toMatchObject({ state: 'completed', mergeSha: 'c'.repeat(40) });
   });
@@ -255,25 +240,25 @@ describe('failures', () => {
     const before = main(root);
     write(item!.worktree!, { 'work.txt': 'changed later\n' });
     git(item!.worktree!, ['commit', '--quiet', '--all', '--message', 'fix: by hand']);
-    await expect(coordinator().approve('a', 'Ada')).rejects.toThrow(/changed after its review/);
+    await expect(coordinator().approve('a', 'Ada', item!.headSha!)).rejects.toThrow(/changed after its review/);
     expect(main(root)).toBe(before);
     // The new commit gets its own review, without another build.
     const [again] = await coordinator().run();
     expect(again).toMatchObject({ state: 'ready_for_approval', builders: item!.builders });
     expect(again!.headSha).not.toBe(item!.headSha);
-    expect((await coordinator().approve('a', 'Ada')).state).toBe('completed');
+    expect((await coordinator().approve('a', 'Ada', again!.headSha!)).state).toBe('completed');
   });
 
   it('runs the checks again when main moved, and merges nothing if they fail', async () => {
     const { root, coordinator } = line({
       config: { checks: { required: { test: [process.execPath, '-e', "process.exit(require('fs').existsSync('conflicting.txt') ? 1 : 0)"] } } },
     });
-    await coordinator().run();
+    const [item] = await coordinator().run();
     write(root, { 'conflicting.txt': 'x\n' });
     git(root, ['add', '--all']);
     git(root, ['commit', '--quiet', '--message', 'feat: meanwhile']);
     const before = main(root);
-    await expect(coordinator().approve('a', 'Ada')).rejects.toThrow(/main moved on.*Nothing was merged/);
+    await expect(coordinator().approve('a', 'Ada', item!.headSha!)).rejects.toThrow(/main moved on.*Nothing was merged/);
     expect(main(root)).toBe(before);
     expect(git(root, ['worktree', 'list'])).not.toContain('merge-a');
   });

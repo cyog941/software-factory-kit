@@ -54,6 +54,7 @@ describe('state machine', () => {
     ['the checks ran on another commit', { checks: { ...passed, sha: SHA_B } }],
     ['the visual verdict is for another commit', { visual: { sha: SHA_B, verdict: 'PASS', summary: '' } }],
     ['the visual review rejected it', { visual: { sha: SHA_A, verdict: 'REVISE', summary: '' } }],
+    ['the visual judge shares a family with an author', { visual: { sha: SHA_A, verdict: 'PASS', summary: '', family: 'anthropic' } }],
     ['there is no review', { reviews: [] }],
   ])('never reaches approval when %s', (_why, overrides) => {
     expect(() => transition(reviewed(overrides), 'ready_for_approval', NOW)).toThrow(InvalidTransitionError);
@@ -213,9 +214,16 @@ describe('store', () => {
   });
 
   it('builds safe, distinct names from ids', () => {
-    expect(safeName('ENG-12')).toBe('ENG-12');
-    expect(safeName('../../etc/passwd')).toMatch(/^etc-passwd-[0-9a-f]{6}$/);
-    expect(safeName('a/b')).not.toBe(safeName('a b'));
-    expect(safeName('日本')).toMatch(/^item-[0-9a-f]{6}$/);
+    expect(safeName('fix-login-2')).toBe('fix-login-2');
+    expect(safeName('ENG-12')).toMatch(/^ENG-12--[0-9a-f]{10}$/);
+    expect(safeName('../../etc/passwd')).toMatch(/^etc-passwd--[0-9a-f]{10}$/);
+    expect(safeName('日本')).toMatch(/^item--[0-9a-f]{10}$/);
+  });
+
+  it('keeps ids apart that a file system could take for the same name', () => {
+    const digested = safeName('ENG-1');
+    const ids = ['ENG-1', 'eng-1', 'Eng-1', 'a/b', 'a b', 'a-b', 'a--b', 'con', 'CON', digested, digested.toLowerCase(), 'x'.repeat(61), 'x'.repeat(62)];
+    expect(new Set(ids.map((id) => safeName(id).toLowerCase())).size).toBe(ids.length);
+    for (const id of ids) expect(safeName(id)).not.toMatch(/^(con|nul|aux|prn|com\d|lpt\d)$|[. ]$/i);
   });
 });

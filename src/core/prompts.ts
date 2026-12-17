@@ -136,16 +136,19 @@ behavior over style. A claim in a commit message or comment is not evidence.
 ${verdictRules(item)}`;
 }
 
-export function visualPrompt(item: FactoryItem, spec: string, evidenceDir: string, video: boolean): string {
+export function visualPrompt(item: FactoryItem, spec: string, evidenceDir: string, viewports: readonly string[], video: boolean): string {
   return `You are the VISUAL REVIEWER in a software factory. Judge the visible result of this change as a
 first-time user would. Do not edit, commit or push anything.
 
 ${request(item, spec)}
 
 Candidate: commit ${item.headSha ?? ''}. Use the visual-review skill. Start the app from this checkout,
-confirm it serves this commit, and capture every changed screen at 1440 and 390 pixels wide,
-including loading, empty and error states. Save the captures in:
-  ${evidenceDir}
+confirm it serves this commit, and capture every changed screen, including loading, empty and error
+states. Run the capture script of that skill with these options, and keep flow files in that folder too:
+  --commit ${item.headSha ?? ''} ${viewports.map((v) => `--viewport ${v}`).join(' ')} --out "${evidenceDir}"
+
+The factory checks the capture.json in that folder: this commit, a clean checkout, no failed step and
+a capture at every size. Without it, a PASS does not count. Answer BLOCKED if you cannot capture.
 ${video ? '\nAlso record a short walkthrough with the demo-video skill and save it in the same folder.\n' : ''}
 Check: can a new user finish the task unaided, is anything cut off or overlapping, can everything be
 reached by keyboard, is the contrast sufficient, and does it match the rest of the product.

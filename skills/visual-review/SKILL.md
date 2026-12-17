@@ -23,7 +23,7 @@ When the direction is uncertain, show a sketch, a captured comparison or a click
    node <this skill>/scripts/capture.mjs --url http://localhost:3000 --flow flow.mjs --commit <sha> --out <evidence folder>
    ```
 
-   It captures each step at 1440x900 and 390x844 and writes `capture.json` with the commit and its measurements. For pages without interaction, use `--path /pricing --path /login` instead of a flow. `--help` lists all options.
+   It captures each step at 1440x900 and 390x844 (repeat `--viewport 768x1024` for other sizes) and writes `capture.json` with the commit and its measurements. For pages without interaction, use `--path /pricing --path /login` instead of a flow. `--help` lists all options.
 
 | Exit code | Meaning | Do |
 |---|---|---|
@@ -32,7 +32,20 @@ When the direction is uncertain, show a sketch, a captured comparison or a click
 | 2 | Wrong usage, or the checkout is at another commit | Fix the call |
 | 3 | Playwright or its browser is missing | Install it, or capture by hand as the message explains. Until then the review is BLOCKED |
 
-For native apps, use the simulator or device tools. Name the files the same way, `<size>-<number>-<step>.png`, and note the commit.
+For native apps, use the simulator or device tools. Name the files the same way, `<size>-<number>-<step>.png`, and write `capture.json` next to them. The factory accepts a PASS only with this file:
+
+```json
+{
+  "version": 1,
+  "status": "captured",
+  "commit": "<full sha>",
+  "dirty": false,
+  "shots": [{ "viewport": "390x844", "step": "Home", "file": "390x844-01-home.png" }],
+  "failures": []
+}
+```
+
+Record only what you really captured. If the project's sizes do not fit the device, the owner sets `visual.viewports` in `factory.yaml`.
 
 ## Required coverage
 

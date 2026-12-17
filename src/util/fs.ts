@@ -24,12 +24,41 @@ export function writeFileAtomic(file: string, content: string): void {
       const code = (error as NodeJS.ErrnoException).code;
       // Windows reports a file briefly held by an indexer or virus scanner as EPERM/EBUSY.
       if (attempt < 10 && (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES')) {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        sleep(20);
         continue;
       }
       fs.rmSync(temporary, { force: true });
       throw error;
     }
+  }
+}
+
+const sleep = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Runs a short read-modify-write step that no other process may interleave with. The step takes
+ * milliseconds, so a lock older than ten seconds was left behind by a process that died.
+ */
+export function withFileLock<T>(file: string, work: () => T): T {
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      break;
+    } catch (error) {
+      // Windows answers EPERM while the previous lock file is still being deleted.
+      if (!['EEXIST', 'EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '') || Date.now() > deadline) throw error;
+      const since = fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
+      if (since !== undefined && Date.now() - since > 10_000) fs.rmSync(lock, { force: true });
+      else sleep(20);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    fs.rmSync(lock, { force: true, maxRetries: 10, retryDelay: 20 });
   }
 }
 

@@ -18,10 +18,18 @@ interface StateFile {
   pendingSync: PendingSync[];
 }
 
-/** An id that is safe as a folder and branch name. A changed id gets a hash so two never collide. */
+/** Names that Windows reserves for devices, with or without an extension. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+/**
+ * An id that is safe as a file, folder and branch name on every system. Only a lowercase id without
+ * surprises is used as it is. Any other gets a digest of the exact id, so that "ENG-1" and "eng-1"
+ * never share files where case does not count. The "--" keeps both kinds of names apart.
+ */
 export function safeName(id: string): string {
-  const clean = id.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-  return clean === id ? id : `${clean || 'item'}-${createHash('sha256').update(id).digest('hex').slice(0, 6)}`;
+  if (id.length <= 60 && /^[a-z0-9_]+(-[a-z0-9_]+)*$/.test(id) && !DEVICE_NAME.test(id)) return id;
+  const clean = id.replace(/[^A-Za-z0-9_]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '');
+  return `${clean || 'item'}--${createHash('sha256').update(id).digest('hex').slice(0, 10)}`;
 }
 
 /** Paths inside .factory/. Everything in there is local runtime state and stays out of git. */
@@ -100,6 +108,18 @@ export class Store {
 
   readArtifact(id: string, name: string): string | undefined {
     return readIfExists(path.join(this.paths.artifacts(id), name));
+  }
+
+  /** Puts the files of a replaced request aside, so that no old answer is mistaken for a new one. */
+  archiveArtifacts(id: string): void {
+    const dir = this.paths.artifacts(id);
+    if (!fs.existsSync(dir)) return;
+    const names = fs.readdirSync(dir).filter((name) => !name.startsWith('superseded-'));
+    let number = 1;
+    while (fs.existsSync(path.join(dir, `superseded-${number}`))) number++;
+    const target = path.join(dir, `superseded-${number}`);
+    fs.mkdirSync(target);
+    for (const name of names) fs.renameSync(path.join(dir, name), path.join(target, name));
   }
 
   /** Allows one running coordinator per project. Returns the function that releases the lock. */

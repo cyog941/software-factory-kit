@@ -48,6 +48,8 @@ class Stop extends Error {
   }
 }
 
+const isLocal = (url) => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
+
 function readOptions() {
   let values;
   try {
@@ -74,10 +76,14 @@ function readOptions() {
   if (values.help) return undefined;
 
   if (!values.url || !/^https?:\/\//.test(values.url)) throw new Stop(EXIT.usage, 'Give the address of the running app: --url http://localhost:3000');
-  const { hostname } = new URL(values.url);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(hostname) || hostname.endsWith('.localhost');
-  if (!local && !values['allow-remote']) {
-    throw new Stop(EXIT.usage, `${hostname} is not this machine. Flows can write data. Add --allow-remote only for a test environment.`);
+  // A path can also be a complete address, such as //example.com, so check where each one really leads.
+  for (const target of ['', ...values.path]) {
+    if (!URL.canParse(target, values.url)) throw new Stop(EXIT.usage, `Not a valid address: ${target || values.url}`);
+    const url = new URL(target, values.url);
+    if (!/^https?:$/.test(url.protocol)) throw new Stop(EXIT.usage, `--path must lead to an http or https page, not "${target}"`);
+    if (!isLocal(url) && !values['allow-remote']) {
+      throw new Stop(EXIT.usage, `${url.hostname} is not this machine. Flows can write data. Add --allow-remote only for a test environment.`);
+    }
   }
   if (!['chromium', 'firefox', 'webkit'].includes(values.browser)) throw new Stop(EXIT.usage, '--browser must be chromium, firefox or webkit');
   if (!/^[1-9]\d*$/.test(values.timeout)) throw new Stop(EXIT.usage, '--timeout must be a number of milliseconds');
@@ -163,6 +169,15 @@ async function captureViewport(browser, viewport, flow, options, report) {
     ...(options['storage-state'] ? { storageState: options['storage-state'] } : {}),
   });
   context.setDefaultTimeout(options.timeout);
+  // A redirect or a link can leave this machine as well. Close that page before anything is done there.
+  let left;
+  const stayLocal = (page) =>
+    page.on('framenavigated', (frame) => {
+      if (frame !== page.mainFrame() || !/^https?:/.test(frame.url()) || isLocal(new URL(frame.url()))) return;
+      left ??= new URL(frame.url()).hostname;
+      page.close().catch(() => undefined);
+    });
+  if (!options['allow-remote']) context.on('page', stayLocal);
   const page = await context.newPage();
   let current = 'before the first step';
   let number = 0;
@@ -186,15 +201,18 @@ async function captureViewport(browser, viewport, flow, options, report) {
   const step = async (name, action) => {
     current = name;
     await action?.();
+    if (left) throw new Error('left this machine');
     await shoot(name);
     for (const [kind, detail] of await page.evaluate(measurePage)) observe(kind, detail);
   };
 
   try {
     await flow({ page, step, url: options.url, viewport });
+    if (left) throw new Error('left this machine');
     if (number === 0) throw new Error('The flow finished without calling step().');
   } catch (error) {
-    report.failures.push({ viewport: viewport.name, step: current, error: firstLine(error) });
+    const reason = left ? `The page went to ${left}, which is not this machine. Add --allow-remote only for a test environment.` : firstLine(error);
+    report.failures.push({ viewport: viewport.name, step: current, error: reason });
     await shoot(`failed ${current}`).catch(() => undefined);
   } finally {
     await context.close();

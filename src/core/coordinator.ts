@@ -1,16 +1,19 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FactoryConfig } from '../config/factory-schema.js';
+import { HARD_LIMITS, type FactoryConfig } from '../config/factory-schema.js';
 import type { ModelsConfig, Slot } from '../config/models-schema.js';
 import type { Context } from '../context.js';
 import type { DispatchRequest, DispatchResult, HarnessAdapter, Role } from '../harnesses/types.js';
 import type { TrackerAdapter, WorkItem } from '../trackers/types.js';
 import { FactoryError, messageOf } from '../util/errors.js';
+import { redact, redactAll } from '../util/redact.js';
 import { describeAutonomy, mayBuild, mayMergeAlone, mayPublish, mayRunContinuously } from './autonomy.js';
-import { UsageLedger, clutterGateAvailable, handoffAdvice, nextReview } from './budget.js';
+import { UsageLedger, clutterGateAvailable, handoffAdvice, nextReview, reviewsUsed } from './budget.js';
 import { runChecks } from './checks.js';
 import { classifyChange, classifyRequest } from './classify.js';
 import { scanClutter } from './clutter.js';
+import { captureProblem } from './evidence.js';
 import { Git } from './git.js';
 import { buildPrompt, handoffNote, planPrompt, repairPrompt, reviewPrompt, visualPrompt } from './prompts.js';
 import { Publisher } from './publish.js';
@@ -22,8 +25,14 @@ import { VERDICT_JSON_SCHEMA, describeFinding, parseVerdict, type Verdict } from
 
 const MAX_FAILED_BUILDS = 3;
 
+const LOCAL_DETAILS = 'The details are in "sfactory status" and in the receipt on the machine that runs the factory.';
+
 /** Ends work on the current item without an error. The reason is already recorded on the item. */
 class StopItem extends Error {}
+
+function ignoreStop(error: unknown): void {
+  if (!(error instanceof StopItem)) throw error;
+}
 
 export interface CoordinatorOptions {
   ctx: Context;
@@ -88,9 +97,15 @@ export class Coordinator {
 
   /** Shows what run would do. Reads the tracker and the saved state, and changes neither. */
   async preview(id?: string): Promise<PlanPreview[]> {
-    const open = this.store.items().filter((i) => !['completed', 'blocked'].includes(i.state) || i.id === id);
-    const known = new Set(this.store.items().map((i) => i.id));
-    const fresh = (await this.tracker.listReady()).filter((w) => !known.has(w.id)).map((w) => this.newItem(w));
+    const ready = new Map((await this.tracker.listReady()).map((w) => [w.id, w]));
+    const open = this.store
+      .items()
+      .filter((i) => i.id === id || (!['completed', 'blocked'].includes(i.state) && (i.claimed || ready.has(i.id))))
+      .map((i) => {
+        const work = i.claimed ? undefined : ready.get(i.id);
+        return work && this.changed(i, work) ? this.newItem(work) : i;
+      });
+    const fresh = [...ready.values()].filter((w) => !this.store.get(w.id)).map((w) => this.newItem(w));
     const items = [...open, ...fresh].filter((i) => id === undefined || i.id === id);
     if (id !== undefined && items.length === 0) throw new FactoryError(`There is no open or ready item "${id}".`);
     return items.map((item) => {
@@ -124,8 +139,11 @@ export class Coordinator {
       const poll = this.config.tracker.poll_seconds;
       const continuous = !options.once && !options.item && poll > 0 && mayRunContinuously(this.level);
       for (;;) {
-        await this.retryPendingSync();
-        await this.findFinishedElsewhere();
+        // Level 0 changes nothing, and that includes work that a higher level left behind.
+        if (mayBuild(this.level)) {
+          await this.retryPendingSync();
+          await this.findFinishedElsewhere();
+        }
         if (options.item) {
           const item = await this.open(options.item);
           await this.process(item);
@@ -149,16 +167,20 @@ export class Coordinator {
     }
   }
 
-  /** Records a person's approval of the exact reviewed commit, then merges it. */
-  async approve(id: string, by: string): Promise<FactoryItem> {
+  /** Records a person's approval of the exact commit they were shown, then merges it. */
+  async approve(id: string, by: string, sha: string): Promise<FactoryItem> {
+    if (!mayBuild(this.level)) throw new FactoryError('Autonomy level 0 only plans, so nothing can be merged. Raise autonomy.level in factory.yaml first.');
     const release = this.store.lock();
     try {
       this.store.reload();
       const item = this.store.get(id);
       if (!item) throw new FactoryError(`There is no item "${id}". See "sfactory status".`);
       if (item.state !== 'ready_for_approval') throw new FactoryError(`Item ${id} is ${item.state}, so there is nothing to approve yet.`);
+      if (item.headSha !== sha) {
+        throw new FactoryError(`Item ${id} changed while you decided: you saw commit ${sha.slice(0, 12)}, and it is now at ${item.headSha?.slice(0, 12)}. Nothing was merged. Look at it again.`);
+      }
       await this.assertCurrent(item);
-      item.approval = { by, sha: item.headSha!, at: this.ctx.now().toISOString() };
+      item.approval = { by, sha, at: this.ctx.now().toISOString() };
       this.store.put(item);
       await this.merge(item);
       return item;
@@ -169,22 +191,19 @@ export class Coordinator {
 
   // --- Queue --------------------------------------------------------------------------------
 
-  private newItem(work: WorkItem): FactoryItem {
+  private describe(work: WorkItem) {
     const { slot, risk, uiChange } = classifyRequest(work);
-    return createItem(
-      {
-        id: work.id,
-        title: work.title,
-        labels: work.labels,
-        priority: work.priority,
-        slot,
-        risk,
-        uiChange,
-        humanReview: risk === 'red',
-        ...(work.url ? { url: work.url } : {}),
-      },
-      this.ctx.now(),
-    );
+    const request = createHash('sha256').update(JSON.stringify([work.title, work.body.trim(), slot, risk, uiChange])).digest('hex');
+    const { title, labels, priority, url } = work;
+    return { title, labels, priority, slot, risk, uiChange, humanReview: risk === 'red', request, ...(url ? { url } : {}) };
+  }
+
+  private newItem(work: WorkItem): FactoryItem {
+    return createItem({ id: work.id, ...this.describe(work) }, this.ctx.now());
+  }
+
+  private changed(item: FactoryItem, work: WorkItem): boolean {
+    return item.request !== this.describe(work).request;
   }
 
   private adopt(work: WorkItem): FactoryItem {
@@ -194,38 +213,82 @@ export class Coordinator {
     return item;
   }
 
-  /** Work already on the line goes first, then new work by priority. */
+  /**
+   * Work already on the line goes first, then new work by priority. Only the chosen item is saved.
+   * Everything else stays in the tracker, so taking a ready label away still takes the item back.
+   */
   private async next(visited: Set<string>): Promise<FactoryItem | undefined> {
-    const ready = await this.tracker.listReady();
-    for (const work of ready) {
-      const known = this.store.get(work.id);
-      if (!known) this.adopt(work);
+    const ready = new Map((await this.tracker.listReady()).map((w) => [w.id, w]));
+    const waits = (i: FactoryItem): boolean => {
+      const work = ready.get(i.id);
+      if (i.state === 'completed' || (!i.claimed && !work)) return true;
       // Someone moved a blocked item back into the queue: that is the decision to resume it.
-      else if (known.state === 'blocked' && known.claimed && !visited.has(known.id)) this.resume(known, work);
-    }
-    const waits = (i: FactoryItem): boolean =>
-      ['completed', 'blocked'].includes(i.state) ||
-      (i.state === 'ready_for_approval' && !mayMergeAlone(this.level, i)) ||
-      (!mayBuild(this.level) && i.planned === true);
-    const rank = (i: FactoryItem): number => ({ queued: 1, ready_for_approval: 2 })[i.state as string] ?? 0;
-    return this.store
-      .items()
+      if (i.state === 'blocked' && !(i.claimed && work)) return true;
+      if (!mayBuild(this.level) && i.planned) return !work || !this.changed(i, work);
+      return i.state === 'ready_for_approval' && !mayMergeAlone(this.level, i);
+    };
+    const rank = (i: FactoryItem): number => ({ queued: 1, ready_for_approval: 2 })[(i.blockedFrom ?? i.state) as string] ?? 0;
+    const fresh = [...ready.values()].filter((w) => !this.store.get(w.id)).map((w) => this.newItem(w));
+    const queue = [...this.store.items(), ...fresh]
       .filter((i) => !visited.has(i.id) && !waits(i))
-      .sort((a, b) => rank(a) - rank(b) || a.priority - b.priority || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+      .sort((a, b) => rank(a) - rank(b) || a.priority - b.priority || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id, 'en', { numeric: true }));
+    for (const item of queue) {
+      const work = ready.get(item.id);
+      if (!this.store.get(item.id)) return this.adopt(work!);
+      try {
+        if (work) await this.refresh(item, work);
+        return item;
+      } catch (error) {
+        // One item that cannot go on must not stop the others.
+        if (!(error instanceof FactoryError)) throw error;
+        this.say(`WARN ${error.message}`);
+        visited.add(item.id);
+      }
+    }
+    return undefined;
   }
 
   private async open(id: string): Promise<FactoryItem> {
     const known = this.store.get(id);
-    if (known && known.state !== 'blocked') return known;
+    if (known && known.state !== 'blocked' && (known.claimed || known.state === 'completed')) return known;
     const work = await this.tracker.get(id);
     if (!work) throw new FactoryError(`${this.tracker.name} has no item "${id}".`);
     if (!known) return this.adopt(work);
-    this.resume(known, work);
+    await this.refresh(known, work);
     return known;
   }
 
+  /** Brings an unclaimed or blocked item in line with the request as it is now. */
+  private async refresh(item: FactoryItem, work: WorkItem): Promise<void> {
+    if (item.claimed && item.state !== 'blocked') return;
+    if (this.changed(item, work)) await this.startOver(item, work);
+    else if (item.state === 'blocked') this.resume(item, work);
+  }
+
+  /** Another request needs its own classification, plan and candidate. The old branch is kept. */
+  private async startOver(item: FactoryItem, work: WorkItem): Promise<void> {
+    if (reviewsUsed(item) > 0) {
+      throw new FactoryError(`Item ${item.id} was reviewed for another request than it has now. Put the new scope into a new item, or restore the old text.`);
+    }
+    if (item.branch) this.say(`${item.id}: the request changed, so the work starts over. The earlier attempt stays on ${item.branch}.`);
+    if (item.worktree && !this.harness.managesWorktrees) await this.git.removeWorktree(item.worktree);
+    this.store.archiveArtifacts(item.id);
+    const now = this.ctx.now();
+    if (!['queued', 'planning'].includes(item.state)) {
+      if (item.state !== 'blocked') transition(item, 'blocked', now, 'the request changed');
+      transition(item, 'queued', now, 'the request changed');
+    }
+    for (const key of [
+      'url', 'planned', 'branch', 'worktree', 'setupDone', 'baseSha', 'headSha', 'changedFiles', 'changedLines',
+      'checks', 'visual', 'thread', 'pendingRepairs', 'waiting',
+    ] as const) delete item[key];
+    Object.assign(item, this.describe(work), { claimed: false, authorFamilies: [], builders: [], failedBuilds: 0 });
+    this.store.writeArtifact(item.id, 'spec.md', `${work.body}\n`);
+    this.store.put(item);
+  }
+
   private resume(item: FactoryItem, work: WorkItem): void {
-    if (item.reviews.length > 0) {
+    if (reviewsUsed(item) > 0) {
       const allowance = nextReview(item, this.config.review.followup_reviews);
       if (!allowance.allowed) throw new FactoryError(`Item ${item.id} cannot resume. ${allowance.reason}`);
     }
@@ -241,11 +304,15 @@ export class Coordinator {
   private async findFinishedElsewhere(): Promise<void> {
     for (const item of this.store.items().filter((i) => i.state === 'ready_for_approval')) {
       const base = `refs/heads/${this.config.project.base_branch}`;
-      const merged = item.pr
-        ? await this.publisher.mergedSha(item.pr.number)
-        : (await this.git.isAncestor(item.headSha!, base))
-          ? await this.git.revision(base)
-          : undefined;
+      let merged: string | undefined;
+      if (item.pr) {
+        const result = await this.publisher.mergeResult(item.pr.number, item.headSha!, this.config.project.base_branch);
+        if (result && 'problem' in result) {
+          await this.block(item, result.problem).catch(ignoreStop);
+          continue;
+        }
+        merged = result?.mergeSha;
+      } else if (await this.git.isAncestor(item.headSha!, base)) merged = await this.git.revision(base);
       if (merged) await this.finish(item, merged, 'a person, by merging the branch');
     }
   }
@@ -256,6 +323,9 @@ export class Coordinator {
     this.say(`\n${item.id}: ${item.title}`);
     try {
       for (;;) {
+        if (!mayBuild(this.level) && !['queued', 'planning', 'completed', 'blocked'].includes(item.state)) {
+          this.wait(item, `paused in ${item.state}, because autonomy level ${this.level} only plans`);
+        }
         switch (item.state) {
           case 'queued':
             // Level 0 changes nothing, and that includes the tracker.
@@ -275,6 +345,10 @@ export class Coordinator {
             await this.visualReview(item);
             break;
           case 'ready_for_approval':
+            if (!(await this.isCurrent(item))) {
+              this.move(item, 'building', 'the branch changed after review');
+              break;
+            }
             await this.release(item);
             return;
           case 'completed':
@@ -283,8 +357,7 @@ export class Coordinator {
         }
       }
     } catch (error) {
-      if (error instanceof StopItem) return;
-      throw error;
+      ignoreStop(error);
     } finally {
       this.store.put(item);
       this.store.writeArtifact(item.id, 'item.json', `${JSON.stringify(item, null, 2)}\n`);
@@ -292,6 +365,7 @@ export class Coordinator {
   }
 
   private async plan(item: FactoryItem): Promise<void> {
+    if (mayBuild(this.level)) await this.claim(item);
     if (!item.planned) {
       const route = this.router.resolve('architect');
       if (!route.ok) return this.wait(item, `${route.reason} ${describeSkipped(route.skipped)}`);
@@ -302,14 +376,13 @@ export class Coordinator {
         resultName: 'plan-answer.md',
       });
       if (!answer.reply.trim()) return this.block(item, 'The architect returned an empty plan.');
-      this.store.writeArtifact(item.id, 'plan.md', `${answer.reply.trim()}\n`);
+      this.store.writeArtifact(item.id, 'plan.md', `${this.clean(answer.reply.trim())}\n`);
       item.planned = true;
       this.store.put(item);
     }
     if (!mayBuild(this.level)) {
       return this.wait(item, `planned only, because autonomy is level ${this.level}. Plan: ${path.join(this.store.paths.artifacts(item.id), 'plan.md')}`);
     }
-    await this.claim(item);
     this.move(item, 'building');
     await this.sync(item, 'status', 'building');
   }
@@ -368,7 +441,7 @@ export class Coordinator {
     const start = item.headSha ?? item.baseSha!;
     if (fresh || !item.branch) item.branch = await this.freeBranch(`factory/${safeName(item.id)}`);
     if (!this.harness.managesWorktrees) {
-      item.worktree = await this.git.addWorktree(path.join(this.store.paths.worktrees, safeName(item.id)), item.branch, start);
+      item.worktree = await this.git.addWorktree(path.join(this.store.paths.worktrees, item.branch.replace(/^factory\//, '')), item.branch, start);
       await this.prepare(item);
     }
 
@@ -446,7 +519,10 @@ export class Coordinator {
     const route = this.router.resolve('cross-family-reviewer', item.authorFamilies);
     if (!route.ok) return this.wait(item, `${route.reason} ${describeSkipped(route.skipped)}`);
 
-    const number = item.reviews.length + 1;
+    // Saved before the reviewer starts: an unusable answer, or a crash, spends this review too.
+    const number = reviewsUsed(item) + 1;
+    item.reviewAttempts = number;
+    this.store.put(item);
     const { answer, verdict } = await this.judge(item, 'reviewer', route.model, {
       prompt: reviewPrompt(item, this.spec(item), describeChecks(item.checks!.results)),
       resultName: `review-${number}.json`,
@@ -470,7 +546,7 @@ export class Coordinator {
       }
     }
     item.reviews.push({
-      kind: allowance.kind,
+      kind: number <= HARD_LIMITS.fullReviews ? 'full' : 'followup',
       model: route.model.key,
       family,
       verdict: decision,
@@ -499,15 +575,26 @@ export class Coordinator {
       item.humanReview = true;
       return this.markReady(item);
     }
-    const evidence = path.join(this.store.paths.artifacts(item.id), 'visual');
+    // One folder for each commit, so captures of an earlier candidate are never in the way.
+    const evidence = path.join(this.store.paths.artifacts(item.id), 'visual', sha.slice(0, 12));
     fs.mkdirSync(evidence, { recursive: true });
     const video = this.config.visual.video === 'always' || (this.config.visual.video === 'major' && item.slot === 'ui-architect');
-    const { verdict } = await this.judge(item, 'visual-reviewer', route.model, {
-      prompt: visualPrompt(item, this.spec(item), evidence, video),
+    const { viewports } = this.config.visual;
+    const { answer, verdict } = await this.judge(item, 'visual-reviewer', route.model, {
+      prompt: visualPrompt(item, this.spec(item), evidence, viewports, video),
       resultName: `visual-${item.reviews.length}.json`,
     });
-    item.visual = { sha, verdict: verdict.verdict, summary: verdict.summary };
-    this.say(`  Visual review (${route.model.family}): ${verdict.verdict}. ${verdict.summary}`);
+    const family = answer.family ?? route.model.family;
+    if (item.authorFamilies.includes(family)) {
+      return this.block(item, `The visual review came from ${family}, which also wrote the change. A reviewer from another family is required.`);
+    }
+    const problem = verdict.verdict === 'PASS' ? captureProblem(evidence, sha, viewports) : undefined;
+    if (problem) {
+      const reason = `The visual reviewer passed the change without complete captures: ${problem}. Missing evidence is never a pass.`;
+      return this.block(item, `${reason} Expected in: ${evidence}`, reason);
+    }
+    item.visual = { sha, verdict: verdict.verdict, summary: verdict.summary, family };
+    this.say(`  Visual review (${family}): ${verdict.verdict}. ${verdict.summary}`);
     if (verdict.verdict === 'BLOCKED') return this.block(item, `The visual reviewer could not judge the change: ${verdict.summary}`);
     if (verdict.verdict === 'REVISE') return this.sendBack(item, verdict.findings.map(describeFinding));
     await this.markReady(item);
@@ -522,20 +609,24 @@ export class Coordinator {
   ): Promise<{ answer: DispatchResult; verdict: Verdict }> {
     const cwd = item.worktree!;
     const before = await this.git.run(['status', '--porcelain'], cwd);
+    const ownBranch = this.harness.managesWorktrees ? await this.freeBranch(`${item.branch}-${role}`) : undefined;
     const answer = await this.dispatch(item, role, model, {
       ...options,
       cwd,
       // A visual reviewer has to start the app and save captures; its edits are caught below.
       readOnly: role !== 'visual-reviewer',
       outputSchema: VERDICT_JSON_SCHEMA,
-      ...(this.harness.managesWorktrees
-        ? { worktree: { base: item.headSha!, branch: await this.freeBranch(`${item.branch}-${role}`) } }
-        : {}),
+      ...(ownBranch ? { worktree: { base: item.headSha!, branch: ownBranch } } : {}),
     });
-    if ((await this.git.head(cwd)) !== item.headSha || (await this.git.run(['status', '--porcelain'], cwd)) !== before) {
+    // A judge with its own checkout could change what it tests there, and not only in the builder's.
+    const own = ownBranch ? await this.git.findWorktree(ownBranch) : undefined;
+    if (ownBranch && !own) return this.block(item, `The worktree of the ${role} was not found, so nothing proves which commit it judged.`);
+    const edited = own !== undefined && ((await this.git.head(own)) !== item.headSha || !(await this.git.isClean(own)));
+    if (edited || (await this.git.head(cwd)) !== item.headSha || (await this.git.run(['status', '--porcelain'], cwd)) !== before) {
       return this.block(item, `The ${role} changed the candidate. Judges must not edit, so its verdict does not count.`);
     }
-    const verdict = parseVerdict(answer.output, answer.reply);
+    const parsed = parseVerdict(answer.output, answer.reply);
+    const verdict = parsed && redactAll(parsed, this.ctx.env);
     if (!verdict) return this.block(item, `The ${role} did not return a valid verdict. An unclear answer is not an approval.`);
     if (!item.headSha.startsWith(verdict.reviewed_sha.toLowerCase())) {
       return this.block(item, `The ${role} judged ${verdict.reviewed_sha.slice(0, 12)}, not the candidate ${item.headSha.slice(0, 12)}.`);
@@ -579,6 +670,9 @@ export class Coordinator {
     if (item.pr) {
       const checks = await this.publisher.checks(item.pr.number);
       if (checks === 'pending') return this.wait(item, 'the pull request checks are still running');
+      if (checks === 'none' && this.config.checks.require_pr_checks) {
+        return this.wait(item, 'no checks are reported on the pull request yet. Only if this repository has no CI, set checks.require_pr_checks: false');
+      }
       if (checks === 'failed') return this.wait(item, 'the pull request checks failed, so a person has to look at them');
     }
     item.approval = { by: `autonomy level ${this.level} (${item.risk} risk)`, sha: item.headSha!, at: this.ctx.now().toISOString() };
@@ -589,9 +683,12 @@ export class Coordinator {
     }
   }
 
+  private async isCurrent(item: FactoryItem): Promise<boolean> {
+    return evidenceMatches(item, item.branch ? await this.git.revision(`refs/heads/${item.branch}`) : undefined);
+  }
+
   private async assertCurrent(item: FactoryItem): Promise<void> {
-    const head = item.branch ? await this.git.revision(`refs/heads/${item.branch}`) : undefined;
-    if (evidenceMatches(item, head)) return;
+    if (await this.isCurrent(item)) return;
     this.move(item, 'building', 'the branch changed after review');
     this.store.put(item);
     throw new FactoryError(`The branch ${item.branch} changed after its review, so the approval does not apply. Run "sfactory run --item ${item.id}" to check and review the new commit.`);
@@ -602,7 +699,7 @@ export class Coordinator {
     const base = this.config.project.base_branch;
     let mergeSha: string;
     if (item.pr) {
-      mergeSha = await this.publisher.merge(item.pr.number, sha);
+      mergeSha = await this.publisher.merge(item.pr.number, sha, base);
     } else {
       const baseMoved = (await this.baseRevision()) !== item.baseSha;
       mergeSha = await this.git.merge({
@@ -643,7 +740,12 @@ export class Coordinator {
     options: Pick<DispatchRequest, 'prompt' | 'cwd' | 'readOnly' | 'worktree' | 'threadId' | 'outputSchema'> & { resultName: string },
   ): Promise<DispatchResult> {
     const limit = this.config.budget.max_model_calls;
+    // Without an answer there was no review. The limit of agent calls still bounds the attempts.
+    const giveBack = (): void => {
+      if (role === 'reviewer') item.reviewAttempts!--;
+    };
     if (item.modelCalls >= limit) {
+      giveBack();
       return this.block(item, `The limit of ${limit} agent calls for one item is used up. Raise budget.max_model_calls to allow more.`);
     }
     item.modelCalls++;
@@ -665,14 +767,21 @@ export class Coordinator {
     if (result.status === 'manual') {
       // Nothing ran. Undo the bookkeeping so the same step continues once the answer exists.
       item.modelCalls--;
+      giveBack();
       if (role === 'builder') item.builders.pop();
       this.say(`\n${result.instructions ?? ''}\n`);
       return this.wait(item, `waiting for your agent (${role})`);
     }
     this.usage.recordCall(model.plan, result.usage);
-    if (result.status === 'needs_input') return this.wait(item, result.error ?? `the ${role} is waiting for an answer`);
-    if (result.status === 'failed') return this.block(item, `The ${role} could not finish: ${result.error ?? 'unknown error'}`);
-    return result;
+    if (result.status === 'completed') return result;
+    giveBack();
+    const error = result.error === undefined ? undefined : this.clean(result.error);
+    if (result.status === 'needs_input') return this.wait(item, error ?? `the ${role} is waiting for an answer`);
+    return this.block(item, `The ${role} could not finish: ${error ?? 'unknown error'}`, `The ${role} could not finish. ${LOCAL_DETAILS}`);
+  }
+
+  private clean(text: string): string {
+    return redact(text, this.ctx.env);
   }
 
   private addAuthor(item: FactoryItem, family: string): void {
@@ -682,7 +791,10 @@ export class Coordinator {
   private async prepare(item: FactoryItem): Promise<void> {
     if (item.setupDone) return;
     const failed = (await this.setup(item.worktree!)).find((r) => !r.passed);
-    if (failed) return this.block(item, `Setup command "${failed.command.join(' ')}" failed: ${failed.output ?? ''}`);
+    if (failed) {
+      const what = this.clean(`Setup command "${failed.command.join(' ')}" failed`);
+      return this.block(item, `${what}: ${failed.output ?? ''}`, `${what}. ${LOCAL_DETAILS}`);
+    }
     item.setupDone = true;
     this.store.put(item);
   }
@@ -751,10 +863,17 @@ export class Coordinator {
     throw new StopItem(reason);
   }
 
-  private async block(item: FactoryItem, reason: string): Promise<never> {
-    this.move(item, 'blocked', reason);
+  /**
+   * The full reason stays on this machine. Raw output of commands and agents can hold anything, so
+   * callers that include it also give the summary that trackers and pull requests may show.
+   */
+  private async block(item: FactoryItem, reason: string, summary = reason): Promise<never> {
+    this.move(item, 'blocked', summary);
+    item.blockedReason = reason;
+    this.store.put(item);
+    if (summary !== reason) this.say(`  ${reason}`);
     this.saveReceipt(item);
-    await this.sync(item, 'block', reason);
+    await this.sync(item, 'block', summary);
     throw new StopItem(reason);
   }
 
@@ -762,12 +881,17 @@ export class Coordinator {
   private async sync(item: FactoryItem, op: PendingSync['op'], value: string): Promise<void> {
     if (!item.claimed) return;
     const update: PendingSync = { id: item.id, op, value };
-    try {
-      await this.applySync(update);
-    } catch (error) {
-      this.say(`  WARN ${this.tracker.name} was not updated and will be retried: ${messageOf(error)}`);
-      this.store.setPendingSync([...this.store.pendingSync, update]);
+    const behind = this.store.pendingSync.some((p) => p.id === item.id);
+    if (!behind && mayBuild(this.level)) {
+      try {
+        return await this.applySync(update);
+      } catch (error) {
+        this.say(`  WARN ${this.tracker.name} was not updated and will be retried: ${messageOf(error)}`);
+      }
     }
+    // Behind an earlier update of the same item, so that the tracker sees them in order.
+    this.store.setPendingSync([...this.store.pendingSync, update]);
+    if (behind && mayBuild(this.level)) await this.retryPendingSync();
   }
 
   private applySync({ id, op, value }: PendingSync): Promise<void> {

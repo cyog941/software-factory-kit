@@ -48,6 +48,8 @@ export interface FactoryItem {
   title: string;
   url?: string;
   labels: string[];
+  /** Digest of the request that was classified. Another digest means another scope. */
+  request?: string;
   priority: number;
   state: ItemState;
   slot: Slot;
@@ -70,9 +72,11 @@ export interface FactoryItem {
   authorFamilies: string[];
   builders: string[];
   reviews: ReviewRecord[];
+  /** Reviews that were started, saved before each dispatch so that a bad answer is never free. */
+  reviewAttempts?: number;
   clutterGates: number;
   checks?: { sha: string; results: CheckResult[] };
-  visual?: { sha: string; verdict: 'PASS' | 'REVISE' | 'BLOCKED' | 'NEEDS_HUMAN'; summary: string };
+  visual?: { sha: string; verdict: 'PASS' | 'REVISE' | 'BLOCKED' | 'NEEDS_HUMAN'; summary: string; family?: string };
 
   modelCalls: number;
   /** Consecutive builds whose checks failed. */
@@ -95,7 +99,7 @@ export interface FactoryItem {
 }
 
 export function createItem(
-  input: Pick<FactoryItem, 'id' | 'title' | 'labels' | 'priority' | 'slot' | 'risk' | 'uiChange' | 'humanReview'> & { url?: string },
+  input: Pick<FactoryItem, 'id' | 'title' | 'labels' | 'priority' | 'slot' | 'risk' | 'uiChange' | 'humanReview'> & Pick<Partial<FactoryItem>, 'url' | 'request'>,
   now: Date,
 ): FactoryItem {
   const at = now.toISOString();
@@ -133,7 +137,7 @@ export function evidenceMatches(item: FactoryItem, sha: string | undefined): boo
     !item.authorFamilies.includes(review.family) &&
     item.checks?.sha === sha &&
     item.checks.results.every((r) => r.passed) &&
-    (item.visual === undefined || (item.visual.sha === sha && ['PASS', 'NEEDS_HUMAN'].includes(item.visual.verdict)))
+    (item.visual === undefined || (item.visual.sha === sha && ['PASS', 'NEEDS_HUMAN'].includes(item.visual.verdict) && !item.authorFamilies.includes(item.visual.family ?? '')))
   );
 }
 

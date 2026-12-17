@@ -20,20 +20,25 @@ const browser = {
   newContext: async ({ viewport, recordVideo }) => ({
     setDefaultTimeout() {},
     addInitScript: async () => {},
+    on(event, handler) { if (event === 'page') this.opened = handler; },
     close: async () => {},
-    newPage: async () => {
+    async newPage() {
       const handlers = {};
       let address = 'about:blank';
       const video = recordVideo && path.join(recordVideo.dir, 'raw.webm');
       if (video) { fs.mkdirSync(recordVideo.dir, { recursive: true }); fs.writeFileSync(video, 'webm'); }
-      return {
+      const page = {
+        mainFrame: () => page,
         on: (event, handler) => { handlers[event] = handler; },
         url: () => address,
-        goto: async (to) => { address = to; handlers.pageerror?.(new Error('boom')); },
+        goto: async (to) => { address = process.env.REDIRECT ?? to; handlers.framenavigated?.(page); handlers.pageerror?.(new Error('boom')); },
+        close: async () => {},
         screenshot: async ({ path: file }) => fs.writeFileSync(file, 'png'),
         evaluate: async (fn) => (fn.name === 'measurePage' && viewport.width < 500 ? [['sideways-scroll', 'too wide']] : []),
         video: () => ({ path: async () => video }),
       };
+      this.opened?.(page);
+      return page;
     },
   }),
 };
@@ -113,6 +118,17 @@ describe.each([
 });
 
 describe('capture.mjs', () => {
+  it('checks where every --path really leads before it opens anything', () => {
+    const root = project();
+    for (const target of ['https://app.example.com/pay', '//app.example.com/pay', String.raw`\\app.example.com`, 'file:///etc/hosts']) {
+      const { code, output } = run(CAPTURE, root, ['--url', URL, '--path', target, '--out', '.factory/shots']);
+      expect(code, target).toBe(2);
+      expect(output).toMatch(/is not this machine|must lead to an http/);
+    }
+    expect(exists(root, '.factory/shots')).toBe(false);
+    expect(run(CAPTURE, root, ['--url', URL, '--path', 'http://127.0.0.1:4000/ok', '--out', '.factory/shots']).code).toBe(0);
+  });
+
   it('captures each step at each size and ties it to the commit', () => {
     const root = project();
     const sha = git(root, ['rev-parse', 'HEAD']);
@@ -154,6 +170,20 @@ describe('capture.mjs', () => {
   });
 });
 
+describe.each([
+  ['capture.mjs', CAPTURE, '.factory/out/capture.json'],
+  ['record.mjs', RECORD, '.factory/out/walkthrough.json'],
+])('%s and redirects', (_name, script, report) => {
+  it('stops when a page leaves this machine', () => {
+    const root = project();
+    const args = ['--url', URL, '--flow', 'flow.mjs', '--out', '.factory/out'];
+    const env = { REDIRECT: 'https://app.example.com/login' };
+    expect(run(script, root, args, env)).toMatchObject({ code: 1, output: expect.stringContaining('went to app.example.com') as string });
+    expect(JSON.parse(read(root, report))).toMatchObject({ status: 'failed' });
+    expect(run(script, root, [...args, '--allow-remote'], env).code).toBe(0);
+  });
+});
+
 describe('record.mjs', () => {
   const args = ['--url', URL, '--flow', 'flow.mjs', '--hold', '0', '--out', '.factory/video'];
   const manifest = (root: string): unknown => JSON.parse(read(root, '.factory/video/walkthrough.json'));
@@ -171,6 +201,38 @@ describe('record.mjs', () => {
     const calls = read(root, '.factory/ffmpeg.log').trim().split('\n');
     expect(calls.map((c) => /-crf (\d+)/.exec(c)?.[1])).toEqual(['23', '28', undefined]);
     expect(calls[0]).toContain(`comment=commit ${sha}`);
+  });
+
+  it('deletes nothing that it did not create', () => {
+    const root = project();
+    write(root, { '.factory/video/raw/holiday.webm': 'mine', '.factory/video/notes.txt': 'mine' });
+    expect(run(RECORD, root, args, fakeFfmpeg(root, [900])).code).toBe(0);
+    expect(run(RECORD, root, args, { NO_BROWSER: '1' }).code).toBe(3);
+    expect(read(root, '.factory/video/raw/holiday.webm')).toBe('mine');
+    expect(fs.readdirSync(path.join(root, '.factory/video')).sort()).toEqual(['notes.txt', 'raw']);
+  });
+
+  it('never overwrites the recording it converts', () => {
+    const root = project();
+    write(root, { '.factory/video/walkthrough.mp4': 'original' });
+    const same = run(RECORD, root, ['--input', '.factory/video/walkthrough.mp4', '--out', '.factory/video'], fakeFfmpeg(root, [900]));
+    expect(same).toMatchObject({ code: 2, output: expect.stringContaining('Choose another --out') as string });
+    expect(read(root, '.factory/video/walkthrough.mp4')).toBe('original');
+    // A link to the same folder is the same file.
+    fs.symlinkSync(path.join(root, '.factory/video'), path.join(root, '.factory/alias'), 'junction');
+    expect(run(RECORD, root, ['--input', '.factory/alias/walkthrough.mp4', '--out', '.factory/video']).code).toBe(2);
+    expect(read(root, '.factory/video/walkthrough.mp4')).toBe('original');
+  });
+
+  it('leaves no half-finished video when ffmpeg fails', () => {
+    const root = project({ ...INSTALLED, 'take.webm': 'take' });
+    const env = fakeFfmpeg(root, [900]);
+    write(root, { '.factory/ffmpeg.mjs': read(root, '.factory/ffmpeg.mjs').replace('status: 0', "status: args.includes('-crf') ? 1 : 0") });
+    const { code, output } = run(RECORD, root, ['--input', 'take.webm', '--out', '.factory/video'], env);
+    expect(code).toBe(0);
+    expect(output).toContain('could not convert');
+    expect(fs.readdirSync(path.join(root, '.factory/video')).sort()).toEqual(['transcript.md', 'walkthrough.json']);
+    expect(read(root, 'take.webm')).toBe('take');
   });
 
   it('warns when the video stays too large', () => {

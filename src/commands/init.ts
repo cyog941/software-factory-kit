@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import prompts, { type PromptObject } from 'prompts';
 import { stringify } from 'yaml';
-import { FACTORY_FILE, loadCurrentPreset, parseYaml } from '../config/load.js';
-import { factorySchema, type HarnessId, type HarnessMode, type TrackerName } from '../config/factory-schema.js';
+import { FACTORY_FILE, loadCurrentPreset, loadFactoryConfig, loadModelsConfig, parseYaml } from '../config/load.js';
+import { factorySchema, type FactoryConfig, type HarnessId, type HarnessMode, type TrackerName } from '../config/factory-schema.js';
 import type { Tier } from '../config/models-schema.js';
 import type { Context } from '../context.js';
 import { AUTONOMY_LEVELS, describeAutonomy } from '../core/autonomy.js';
@@ -40,12 +40,18 @@ export interface InitResult {
   kept: string[];
 }
 
-const TRACKER_TEXT: Record<TrackerName, string> = {
-  local: 'Markdown specs in `specs/inbox/`',
-  github: 'GitHub issues with the label `factory:ready`',
-  linear: 'Linear issues with the label `factory:ready`',
-  jira: 'Jira issues with the label `factory:ready`',
-};
+function describeTracker({ provider, local, github, linear, jira }: FactoryConfig['tracker']): string {
+  switch (provider) {
+    case 'local':
+      return `Markdown specs in \`${local.path.replace(/[\\/]+$/, '')}/inbox/\``;
+    case 'github':
+      return `GitHub issues with the label \`${github.ready_label}\``;
+    case 'linear':
+      return `Linear issues with the label \`${linear.ready_label}\``;
+    case 'jira':
+      return jira.jql ? 'Jira issues that match the query in `factory.yaml`' : `Jira issues with the label \`${jira.ready_label}\``;
+  }
+}
 
 /** T3 Code wins when its command works; otherwise agents with a command run headlessly. */
 export function chooseMode(selected: HarnessId[], detected: DetectedHarness[]): HarnessMode {
@@ -145,6 +151,8 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
   };
   // Re-running init on a configured project only fills gaps, so there is nothing to ask.
   const configured = readIfExists(path.join(root, FACTORY_FILE)) !== undefined && !options.force;
+  // Read first: a damaged configuration stops init before it writes anything.
+  const retained = configured ? loadFactoryConfig(root) : undefined;
   const answers = options.yes || configured || !ctx.interactive ? defaults : await ask(defaults, detected, options);
   if (answers.tracker === 'github' && !answers.trackerProject) answers.trackerProject = git.githubRepo ?? '';
   if (!configured && (answers.tracker === 'linear' || answers.tracker === 'jira') && !answers.trackerProject) {
@@ -173,29 +181,33 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
     setup: inline(stack.setup),
     checks: inline(stack.checks),
   });
-  // Validates flags such as --tracker-project before anything is written.
-  parseYaml(factorySchema, factoryYaml, FACTORY_FILE);
+  // Validates flags such as --tracker-project before anything is written. From here on, only the
+  // configuration that is really in use counts: the one that was kept, or else the new one.
+  const config = retained ?? parseYaml(factorySchema, factoryYaml, FACTORY_FILE);
 
-  const autonomy = describeAutonomy(answers.autonomy);
+  const keepsModels = !options.force && fs.existsSync(path.resolve(root, config.models.file));
+  const models = keepsModels ? loadModelsConfig(root, config) : preset.config;
+
+  const autonomy = describeAutonomy(config.autonomy.level);
   const files: Record<string, string> = {
     [FACTORY_FILE]: factoryYaml,
-    'models.yaml': preset.text,
+    [config.models.file]: preset.text,
     'FACTORY.md': template('FACTORY.md', {
-      name,
-      baseBranch: git.baseBranch,
-      stackText: stack.tags.join(', ') || 'not recognized',
-      trackerText: TRACKER_TEXT[answers.tracker],
-      autonomy: String(answers.autonomy),
+      name: config.project.name,
+      baseBranch: config.project.base_branch,
+      stackText: config.project.stack.join(', ') || 'not recognized',
+      trackerText: describeTracker(config.tracker),
+      autonomy: String(config.autonomy.level),
       autonomyText: `${autonomy.name}: ${autonomy.summary}`,
       checksText:
-        Object.values(stack.checks).map((c) => `- \`${c.join(' ')}\``).join('\n') ||
+        Object.values(config.checks.required).map((c) => `- \`${c.join(' ')}\``).join('\n') ||
         '- None found. Add commands under `checks.required` in `factory.yaml`. Until then every change needs a person.',
     }),
   };
   const written: string[] = [];
   const kept: string[] = [];
   const write = (relative: string, content: string, overwrite = options.force === true): void => {
-    const file = path.join(root, relative);
+    const file = path.resolve(root, relative);
     if (fs.existsSync(file) && !overwrite) {
       kept.push(relative);
       return;
@@ -204,23 +216,24 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
     written.push(relative);
   };
   // The example only appears with the folder itself, so deleting it is permanent.
-  const firstSpecs = !fs.existsSync(path.join(root, 'specs'));
+  const specs = path.relative(root, path.resolve(root, config.tracker.local.path)).split(path.sep).join('/') || '.';
+  const firstSpecs = !fs.existsSync(path.join(root, specs));
   for (const [file, content] of Object.entries(files)) write(file, content);
-  for (const folder of SPEC_FOLDERS) write(`specs/${folder}/.gitkeep`, '', false);
-  if (firstSpecs) write('specs/inbox/example-form-retry.md', template('example-spec.md', {}), false);
+  for (const folder of SPEC_FOLDERS) write(`${specs}/${folder}/.gitkeep`, '', false);
+  if (firstSpecs) write(`${specs}/inbox/example-form-retry.md`, template('example-spec.md', {}), false);
   if (ignoreFactoryDir(root)) written.push('.gitignore');
 
   for (const file of written.filter((f) => !f.endsWith('.gitkeep'))) ctx.out.log(`  wrote ${file}`);
   for (const file of kept.filter((f) => !f.endsWith('.gitkeep'))) ctx.out.log(`  kept  ${file} (use --force to replace it)`);
   ctx.out.log('');
-  await runInstall({ ...ctx, cwd: root }, { harnesses: answers.harnesses });
+  await runInstall({ ...ctx, cwd: root }, { harnesses: options.harnesses ?? config.harness.enabled });
 
   ctx.out.log(`
-Ready. Models are pinned to preset ${preset.name}; agents run in ${mode} mode.
+Ready. Models are pinned to preset ${models.preset}; agents run in ${config.harness.mode} mode.
 Next:
   1. sfactory doctor          check the setup
   2. sfactory demo            watch a full line, no API keys needed
-  3. add a spec to specs/inbox, then: sfactory run --once`);
+  3. ${config.tracker.provider === 'local' ? `add a spec to ${specs}/inbox` : 'mark an issue as ready'}, then: sfactory run --once`);
   return { root, written, kept };
 }
 
