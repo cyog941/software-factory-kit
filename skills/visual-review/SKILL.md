@@ -45,7 +45,7 @@ For native apps, use the simulator or device tools. Name the files the same way,
 }
 ```
 
-Record only what you really captured. If the project's sizes do not fit the device, the owner sets `visual.viewports` in `factory.yaml`.
+Record only what you really captured. Every size needs its own PNG, exactly as wide as the size says and at least as high, in pixels. If the project's sizes do not fit the device, the owner sets `visual.viewports` in `factory.yaml`.
 
 ## Required coverage
 

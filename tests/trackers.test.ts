@@ -13,7 +13,7 @@ describe('local specs', () => {
   const setup = (files: Record<string, string>) => {
     const dir = tempDir();
     write(dir, { 'inbox/.gitkeep': '', 'active/.gitkeep': '', 'completed/.gitkeep': '', 'blocked/.gitkeep': '', ...files });
-    return { dir, tracker: new LocalSpecsAdapter(dir, () => NOW) };
+    return { dir, tracker: new LocalSpecsAdapter(dir, () => NOW, dir) };
   };
 
   it('reads front matter, and works without it', () => {
@@ -70,15 +70,39 @@ describe('local specs', () => {
 
     const folder = tempDir();
     link(outside, path.join(folder, 'inbox'));
-    await expect(new LocalSpecsAdapter(folder, () => NOW).listReady()).rejects.toThrow(/inbox is a link/);
+    await expect(new LocalSpecsAdapter(folder, () => NOW, folder).listReady()).rejects.toThrow(/inbox is a link/);
 
     const whole = path.join(tempDir(), 'specs');
     link(folder, whole);
-    await expect(new LocalSpecsAdapter(whole, () => NOW).listReady()).rejects.toThrow(/specs is a link/);
+    await expect(new LocalSpecsAdapter(whole, () => NOW, path.dirname(whole)).listReady()).rejects.toThrow(/specs is a link/);
 
     const entry = setup({ 'inbox/a.md': '# A' });
     link(outside, path.join(entry.dir, 'inbox', 'b.md'));
     await expect(entry.tracker.get('a')).rejects.toThrow(/b\.md is a link/);
+  });
+
+  it('never follows a link above a nested specs folder', async () => {
+    const outside = tempDir();
+    write(outside, { 'specs/inbox/private.md': '# Private notes', 'deep/specs/inbox/private.md': '# Private notes' });
+    for (const [linked, specs] of [['team', 'team/specs'], ['docs/team', 'docs/team/deep/specs']] as const) {
+      const root = tempDir();
+      fs.mkdirSync(path.dirname(path.join(root, linked)), { recursive: true });
+      fs.symlinkSync(outside, path.join(root, linked), 'junction');
+      const tracker = await createTracker(testContext({ cwd: root }), root, factoryConfig({ tracker: { provider: 'local', local: { path: specs } } }));
+      await expect(tracker.listReady()).rejects.toThrow(/team is a link/);
+      await expect(tracker.get('private')).rejects.toThrow(/team is a link/);
+      await expect(tracker.claim('private')).rejects.toThrow(/team is a link/);
+      expect(exists(outside, 'specs', 'inbox', 'private.md')).toBe(true);
+    }
+  });
+
+  it('works in a project that is reached through a link, or with specs that were put elsewhere by name', async () => {
+    const real = tempDir();
+    write(real, { 'specs/inbox/a.md': '# A' });
+    const alias = path.join(tempDir(), 'project');
+    fs.symlinkSync(real, alias, 'junction');
+    expect(await new LocalSpecsAdapter(path.join(alias, 'specs'), () => NOW, alias).listReady()).toHaveLength(1);
+    expect(await new LocalSpecsAdapter(path.join(real, 'specs'), () => NOW, tempDir()).listReady()).toHaveLength(1);
   });
 
   it('never reads a linked file', async (test) => {
@@ -100,7 +124,7 @@ describe('local specs', () => {
   });
 
   it('reports missing folders', async () => {
-    expect(await new LocalSpecsAdapter(tempDir(), () => NOW).check()).toMatchObject({ ok: false });
+    expect(await new LocalSpecsAdapter(tempDir(), () => NOW, tempDir()).check()).toMatchObject({ ok: false });
     await expect(setup({}).tracker.complete('ghost', '')).rejects.toThrow(/no spec with the id "ghost"/);
   });
 });

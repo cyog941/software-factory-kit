@@ -5,7 +5,10 @@ import type { CheckResult } from './state.js';
 
 const OUTPUT_LIMIT = 4000;
 
-/** Runs every command, even after a failure, so one repair batch can cover all problems. */
+/**
+ * Runs every command, even after a failure, so one repair batch can cover all problems. Results carry
+ * the name only: they are saved and sent to agents, and an argument can be a credential.
+ */
 export async function runChecks(
   exec: Exec,
   commands: Record<string, string[]>,
@@ -20,7 +23,6 @@ export async function runChecks(
     const passed = result.code === 0;
     results.push({
       name,
-      command,
       passed,
       durationMs: Date.now() - started,
       ...(passed ? {} : { output: redact(`${result.stdout}\n${result.stderr}`.trim(), env).slice(-OUTPUT_LIMIT) || failureText(result) }),

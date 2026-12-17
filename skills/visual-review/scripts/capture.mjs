@@ -8,7 +8,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
 import process from 'node:process';
 import { URL, pathToFileURL } from 'node:url';
@@ -49,6 +51,70 @@ class Stop extends Error {
 }
 
 const isLocal = (url) => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
+
+/**
+ * Every request of the browser goes through this small proxy, and only this machine is answered. The
+ * check therefore happens before a connection exists, for pages, scripts, sockets and each hop of a
+ * redirect. Playwright's own request routing does not see redirects.
+ */
+async function startLocalProxy() {
+  const target = (address, defaultPort) => {
+    const url = URL.canParse(address) ? new URL(address) : undefined;
+    if (!url || !isLocal(url)) return undefined;
+    // Not every system resolves names such as app.localhost.
+    const host = url.hostname.endsWith('.localhost') ? 'localhost' : url.hostname.replace(/^\[|\]$/g, '');
+    return { host, port: Number(url.port || defaultPort), path: url.pathname + url.search };
+  };
+  const server = http.createServer((request, response) => {
+    const to = target(request.url, 80);
+    if (!to) return request.destroy();
+    const upstream = http.request({ ...to, method: request.method, headers: request.headers, agent: false }, (answer) => {
+      response.writeHead(answer.statusCode, answer.statusMessage, answer.rawHeaders);
+      answer.pipe(response);
+    });
+    upstream.on('error', () => response.destroy());
+    response.on('close', () => upstream.destroy());
+    request.pipe(upstream);
+  });
+  // https and WebSocket connections ask for a tunnel. Either end can stay open for as long as it likes.
+  const sockets = new Set();
+  server.on('connection', (socket) => sockets.add(socket));
+  server.on('connect', (request, socket, head) => {
+    const to = target(`https://${request.url}`, 443);
+    socket.on('error', () => undefined);
+    if (!to) return socket.destroy();
+    const upstream = net.connect(to.port, to.host, () => {
+      socket.write('HTTP/1.1 200 Connection established\r\n\r\n');
+      upstream.write(head);
+      upstream.pipe(socket).pipe(upstream);
+    });
+    sockets.add(upstream);
+    upstream.on('error', () => socket.destroy());
+    socket.on('close', () => upstream.destroy());
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const close = () => {
+    server.close();
+    for (const socket of sockets) socket.destroy();
+  };
+  return { address: `http://127.0.0.1:${server.address().port}`, close };
+}
+
+/** Reports what the pages wanted from other machines. The browser's own background traffic is not listed. */
+function watchRequests(context, refused, onLeave) {
+  context.on('request', (request) => {
+    if (!/^https?:/.test(request.url()) || isLocal(new URL(request.url()))) return;
+    const { hostname } = new URL(request.url());
+    refused.add(hostname);
+    if (!request.isNavigationRequest()) return;
+    try {
+      if (request.frame().parentFrame()) return;
+    } catch {
+      // The frame does not exist yet, so this is a new page.
+    }
+    onLeave(hostname);
+  });
+}
 
 function readOptions() {
   let values;
@@ -163,21 +229,15 @@ function measurePage() {
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'step';
 const firstLine = (error) => String(error?.message ?? error).split('\n')[0];
 
-async function captureViewport(browser, viewport, flow, options, report) {
+async function captureViewport(browser, viewport, flow, options, report, refused) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     ...(options['storage-state'] ? { storageState: options['storage-state'] } : {}),
   });
   context.setDefaultTimeout(options.timeout);
-  // A redirect or a link can leave this machine as well. Close that page before anything is done there.
+  // The proxy refuses other machines. A page from one is a failed step, not just a missing part.
   let left;
-  const stayLocal = (page) =>
-    page.on('framenavigated', (frame) => {
-      if (frame !== page.mainFrame() || !/^https?:/.test(frame.url()) || isLocal(new URL(frame.url()))) return;
-      left ??= new URL(frame.url()).hostname;
-      page.close().catch(() => undefined);
-    });
-  if (!options['allow-remote']) context.on('page', stayLocal);
+  if (!options['allow-remote']) watchRequests(context, refused, (host) => (left ??= host));
   const page = await context.newPage();
   let current = 'before the first step';
   let number = 0;
@@ -195,7 +255,9 @@ async function captureViewport(browser, viewport, flow, options, report) {
 
   const shoot = async (name) => {
     const file = `${viewport.name}-${String(++number).padStart(2, '0')}-${slug(name)}.png`;
-    await page.screenshot({ path: path.join(options.out, file), fullPage: !options['viewport-only'], animations: 'disabled' });
+    // As wide as the screen, as a person would see it. Sideways scrolling is measured separately.
+    const area = options['viewport-only'] ? {} : { fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height: 1_000_000 } };
+    await page.screenshot({ path: path.join(options.out, file), animations: 'disabled', ...area });
     report.shots.push({ viewport: viewport.name, step: name, file, path: new URL(page.url()).pathname });
   };
   const step = async (name, action) => {
@@ -257,15 +319,19 @@ async function main() {
     failures: [],
     observations: [],
   };
+  const refused = new Set();
   const save = () => fs.writeFileSync(path.join(options.out, 'capture.json'), `${JSON.stringify(report, null, 2)}\n`);
 
+  const proxy = options['allow-remote'] ? undefined : await startLocalProxy();
   let browser;
   try {
     const playwright = await loadPlaywright();
-    browser = await playwright[options.browser].launch(options.channel ? { channel: options.channel } : {}).catch((error) => {
+    const launch = { ...(options.channel ? { channel: options.channel } : {}), ...(proxy ? { proxy: { server: proxy.address } } : {}) };
+    browser = await playwright[options.browser].launch(launch).catch((error) => {
       throw new Stop(EXIT.unavailable, `The browser did not start: ${firstLine(error)}`);
     });
   } catch (error) {
+    proxy?.close();
     save();
     if (error.code !== EXIT.unavailable) throw error;
     throw new Stop(
@@ -286,15 +352,17 @@ Until then the visual review is BLOCKED (evidence missing), not passed.`,
       flow = (await import(pathToFileURL(path.resolve(options.flow)).href)).default;
       if (typeof flow !== 'function') throw new Stop(EXIT.usage, `${options.flow} must export a default function`);
     }
-    for (const viewport of options.viewports) await captureViewport(browser, viewport, flow, options, report);
+    for (const viewport of options.viewports) await captureViewport(browser, viewport, flow, options, report, refused);
     report.status = report.failures.length === 0 ? 'captured' : 'failed';
   } finally {
     await browser.close();
+    proxy?.close();
     save();
   }
 
   console.log(`${report.shots.length} captures of ${revision.commit?.slice(0, 12) ?? 'an unknown commit'} in ${options.out}`);
   if (revision.dirty) console.log('WARN The checkout has uncommitted changes, so these captures do not prove the commit.');
+  if (refused.size > 0) console.log(`WARN Not loaded, because only this machine is allowed: ${[...refused].join(', ')}`);
   for (const o of report.observations) console.log(`  LOOK ${o.viewport} "${o.step}": ${o.kind}, ${o.detail}`);
   for (const f of report.failures) console.error(`  FAIL ${f.viewport} "${f.step}": ${f.error}`);
   if (report.failures.length > 0) process.exitCode = EXIT.failed;

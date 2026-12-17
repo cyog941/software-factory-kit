@@ -1,15 +1,22 @@
 const MARK = '[redacted]';
 
-const SECRET_NAME = String.raw`[\w-]*(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credentials?)`;
+const SECRET_NAME = String.raw`(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|credentials?)`;
 const SECRET_VARIABLE = /token|secret|passw(or)?d|api_?key|private_?key|access_?key|credential/i;
 
+/**
+ * Output can be one line of many megabytes. No pattern may therefore begin with an open-ended run of
+ * characters: each starts at a fixed word, and what follows is bounded, or consumed by the match.
+ */
 const PATTERNS: [RegExp, string][] = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, MARK],
-  [/\b(?:sk-[\w-]{16,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|lin_a[p]i_\w{10,}|npm_\w{20,}|xox[abprs]-[\w-]{10,}|AKIA[A-Z0-9]{12,}|eyJ[\w-]{10,}\.[\w.-]+)/g, MARK],
+  [/-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, MARK],
+  [/\b(?:sk-[\w-]{16,}|gh[opsur]_\w{20,}|github_pat_\w{20,}|lin_a[p]i_\w{10,}|npm_\w{20,}|xox[abprs]-[\w-]{10,}|AKIA[A-Z0-9]{12,})/g, MARK],
+  [/(?<![\w-])eyJ[\w-]{10,}\.[\w.-]+/g, MARK],
   // https://user:password@host and https://token@host
-  [/([a-z][a-z0-9+.-]*:\/\/)(?!git@)[^\s/@]+@/gi, `$1${MARK}@`],
-  [/\b(Bearer|Basic)\s+[\w+/.~=-]{16,}/gi, `$1 ${MARK}`],
-  [new RegExp(String.raw`(${SECRET_NAME}\\?["']?\s*[:=]\s*)(?!undefined\b|null\b|true\b|false\b|\[redacted)(\\?"[^"\n]+"|'[^'\n]+'|[^\s"',;)]{6,})`, 'gi'), `$1${MARK}`],
+  [/(:\/\/)(?!git@)[^\s/@]+@/g, `$1${MARK}@`],
+  [/\b(Bearer|Basic)\s{1,20}[\w+/.~=-]{16,}/gi, `$1 ${MARK}`],
+  [new RegExp(String.raw`(${SECRET_NAME}\\?["']?\s{0,20}[:=]\s{0,20})(?!undefined\b|null\b|true\b|false\b|\[redacted)(\\?"[^"\n]+"|'[^'\n]+'|[^\s"',;)]{6,})`, 'gi'), `$1${MARK}`],
+  // --password VALUE, as tools echo their own command line
+  [new RegExp(String.raw`(?<![\w-])(--?[\w-]{0,40}?${SECRET_NAME}\s{1,20})(?!-|\[redacted)("[^"\n]+"|'[^'\n]+'|[^\s"',;)]{3,})`, 'gi'), `$1${MARK}`],
 ];
 
 /**

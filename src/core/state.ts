@@ -36,7 +36,6 @@ export interface ReviewRecord {
 
 export interface CheckResult {
   name: string;
-  command: string[];
   passed: boolean;
   durationMs: number;
   /** Tail of the output, kept for failed checks. */
@@ -58,6 +57,8 @@ export interface FactoryItem {
   humanReview: boolean;
   uiChange: boolean;
   claimed: boolean;
+  /** A person resumed this blocked item by name, so it may be claimed without being marked as ready. */
+  resumed?: boolean;
 
   planned?: boolean;
   branch?: string;

@@ -63,4 +63,4 @@ await step('Reach Save with the keyboard', async () => {
 
 ## Safety
 
-The script refuses addresses outside this machine, because flows write data. `--allow-remote` is for a test environment you are allowed to use, never for production.
+The script refuses addresses outside this machine, because flows write data. This covers every request, also redirects, scripts and fonts. A page from another machine fails the step. A part of a page is only left out, and the script names its host. `--allow-remote` is for a test environment you are allowed to use, never for production.

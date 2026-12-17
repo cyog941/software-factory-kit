@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { captureProblem } from '../src/core/evidence.js';
+import { captureProblem, pngSize } from '../src/core/evidence.js';
 import { failureText } from '../src/util/exec.js';
 import { redact, redactAll } from '../src/util/redact.js';
-import { SHA_A, SHA_B, tempDir, write } from './helpers/fakes.js';
+import { SHA_A, SHA_B, png, tempDir, write } from './helpers/fakes.js';
 
 describe('captures', () => {
   const good = { status: 'captured', commit: SHA_A, dirty: false, shots: [{ viewport: '1440x900', file: 'a.png' }, { viewport: '390x844', file: 'b.png' }], failures: [] as unknown[] };
-  const problem = (manifest: unknown, files: Record<string, string> = { 'a.png': 'x', 'b.png': 'x' }, sizes = ['1440x900', '390x844']): string | undefined => {
+  const desk = png(1440, 900);
+  const phone = png(390, 844);
+  const problem = (manifest: unknown, files: Record<string, string | Buffer> = { 'a.png': desk, 'b.png': phone }, sizes = ['1440x900', '390x844']): string | undefined => {
     const dir = tempDir();
     write(dir, { ...files, ...(manifest === undefined ? {} : { 'capture.json': typeof manifest === 'string' ? manifest : JSON.stringify(manifest) }) });
     return captureProblem(dir, SHA_A, sizes);
@@ -14,10 +16,12 @@ describe('captures', () => {
 
   it('accepts a complete set', () => {
     expect(problem(good)).toBeUndefined();
+    // A capture of the whole page is higher than the screen.
+    expect(problem(good, { 'a.png': png(1440, 5000), 'b.png': phone })).toBeUndefined();
     expect(problem(good, undefined, ['390x844'])).toBeUndefined();
   });
 
-  it.each<[string, unknown, RegExp, Record<string, string>?]>([
+  it.each<[string, unknown, RegExp, Record<string, string | Buffer>?]>([
     ['no manifest', undefined, /no capture\.json/],
     ['a damaged manifest', '{', /not valid JSON/],
     ['another format', { status: 'captured' }, /unexpected format/],
@@ -28,11 +32,31 @@ describe('captures', () => {
     ['uncommitted changes', { ...good, dirty: true }, /uncommitted/],
     ['an unknown checkout state', { ...good, dirty: null }, /uncommitted/],
     ['a missing size', { ...good, shots: good.shots.slice(1) }, /no capture at 1440x900/],
-    ['an empty file', good, /b\.png is missing or empty/, { 'a.png': 'x', 'b.png': '' }],
-    ['a missing file', good, /b\.png is missing or empty/, { 'a.png': 'x' }],
-    ['a file in another folder', { ...good, shots: [...good.shots, { viewport: '1440x900', file: 'sub/c.png' }] }, /missing or empty/, { 'a.png': 'x', 'b.png': 'x', 'sub/c.png': 'x' }],
+    ['an empty file', good, /b\.png is missing or empty/, { 'a.png': desk, 'b.png': '' }],
+    ['a missing file', good, /b\.png is missing or empty/, { 'a.png': desk }],
+    ['the manifest itself as a picture', { ...good, shots: good.shots.map((s) => ({ ...s, file: 'capture.json' })) }, /capture\.json is not a readable PNG/, {}],
+    ['one picture for two sizes', { ...good, shots: good.shots.map((s) => ({ ...s, file: 'a.png' })) }, /a\.png is listed twice/],
+    ['another kind of file', good, /b\.png is not a readable PNG/, { 'a.png': desk, 'b.png': 'GIF89a' }],
+    ['half a picture', good, /b\.png is not a readable PNG/, { 'a.png': desk, 'b.png': phone.subarray(0, 50) }],
+    ['a picture of another width', good, /b\.png is 1440x900, which does not match 390x844/, { 'a.png': desk, 'b.png': desk }],
+    ['a picture that is too low', good, /a\.png is 1440x100, which does not match 1440x900/, { 'a.png': png(1440, 100), 'b.png': phone }],
+    ['a file in another folder', { ...good, shots: [...good.shots, { viewport: '1440x900', file: 'sub/c.png' }] }, /missing or empty/, { 'a.png': desk, 'b.png': phone, 'sub/c.png': desk }],
   ])('reports %s', (_what, manifest, message, files) => {
     expect(problem(manifest, files)).toMatch(message);
+  });
+});
+
+describe('reading a PNG', () => {
+  it('needs the whole picture behind the header', () => {
+    expect(pngSize(png(40, 30))).toEqual({ width: 40, height: 30 });
+    const lies = png(40, 30);
+    lies.writeUInt32BE(4000, 16);
+    expect(pngSize(lies)).toBeUndefined();
+    const huge = png(40, 30);
+    huge.writeUInt32BE(0xffffffff, 16);
+    huge.writeUInt32BE(0xffffffff, 20);
+    expect(pngSize(huge)).toBeUndefined();
+    expect(pngSize(Buffer.alloc(0))).toBeUndefined();
   });
 });
 
@@ -57,6 +81,22 @@ describe('redaction', () => {
     const env = { MY_SERVICE_TOKEN: 'plain-looking-value', HOME: '/home/somebody' };
     expect(redact('got plain-looking-value in /home/somebody', env)).toBe('got [redacted] in /home/somebody');
   });
+
+  it('removes the value of a secret option in an echoed command line', () => {
+    expect(redact('> tool --password hunter2 --user me', none)).toBe('> tool --password [redacted] --user me');
+    expect(redact("> tool --db-api-key 'a b' --token=abcdefgh -v", none)).toBe('> tool --db-api-key [redacted] --token=[redacted] -v');
+    expect(redact('--password --user me', none)).toBe('--password --user me');
+  });
+
+  it.each(['a', 'a-', '-a', 'token', 'token ', '--token', 'token="', "token='\"", 'eyJ-', 'eyJaaaaaaaaaaaa-', '://', 'a://b', 'Bearer ', 'sk-', '-----BEGIN ', 'BEGIN PRIVATE KEY', ' ', '-'])(
+    'handles a line of one megabyte of "%s" in linear time',
+    (part) => {
+      const line = part.repeat(Math.ceil(1_000_000 / part.length));
+      const started = performance.now();
+      redact(line, none);
+      expect(performance.now() - started).toBeLessThan(500);
+    },
+  );
 
   it('leaves ordinary output alone', () => {
     const text = 'FAIL tests/token.test.ts > expected token: undefined\nssh://git@github.com/o/r\nTokens: 1200 in, 30 out';

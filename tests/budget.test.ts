@@ -1,10 +1,11 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { UsageLedger, clutterGateAvailable, handoffAdvice, nextReview, parsePlanSetting } from '../src/core/budget.js';
+import { withFileLock } from '../src/util/fs.js';
 import { factoryConfig, item, packageRoot, read, review, tempDir, write } from './helpers/fakes.js';
 
 const DAY = 86_400_000;
@@ -104,6 +105,8 @@ describe('plan usage', () => {
     write(dir, {
       'count.json': '0',
       'fs.mjs': ts.transpileModule(source, { compilerOptions: options }).outputText,
+      'errors.js': 'export class FactoryError extends Error {}',
+      'package.json': '{"type":"module"}',
       'writer.mjs': `
         import fs from 'node:fs';
         import { withFileLock } from './fs.mjs';
@@ -113,6 +116,40 @@ describe('plan usage', () => {
     expect(read(dir, 'count.json')).toBe('60');
     expect(fs.existsSync(path.join(dir, 'count.json.lock'))).toBe(false);
   }, 60_000);
+
+  const locked = (age: number, owner: string | number): { file: string; lock: string } => {
+    const file = path.join(tempDir(), 'usage.json');
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, `${owner} token`);
+    const then = new Date(Date.now() - age);
+    fs.utimesSync(lock, then, then);
+    return { file, lock };
+  };
+
+  it('never takes a lock from a living process, however slow it is', () => {
+    const { file, lock } = locked(60_000, process.ppid);
+    // The owner finishes after a moment, so that the test does not wait for the whole time limit.
+    const owner = spawn(process.execPath, ['-e', `setTimeout(() => require('fs').rmSync(${JSON.stringify(lock)}), 600)`], { stdio: 'ignore' });
+    const started = Date.now();
+    withFileLock(file, () => undefined);
+    expect(Date.now() - started).toBeGreaterThan(400);
+    owner.kill();
+  });
+
+  it('recovers a lock at once when its owner is dead, and any lock after a long time', () => {
+    for (const { file, lock } of [locked(0, 999_999_999), locked(3_600_000, process.pid), locked(3_600_000, '')]) {
+      const started = Date.now();
+      withFileLock(file, () => undefined);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(fs.readdirSync(path.dirname(lock))).toEqual([]);
+    }
+  });
+
+  it('releases only its own lock', () => {
+    const { file, lock } = locked(0, 999_999_999);
+    withFileLock(file, () => fs.writeFileSync(lock, 'somebody else'));
+    expect(read(lock)).toBe('somebody else');
+  });
 
   it('parses --set values', () => {
     expect(parsePlanSetting('claude=45')).toEqual({ plan: 'claude', usedPct: 45 });

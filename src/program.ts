@@ -46,10 +46,12 @@ export function createProgram(ctx: Context): Command {
     .addOption(new Option('--tier <name>', 'budget tier').choices(TIERS))
     .option('--autonomy <level>', 'how much it may do alone, 0 to 4', level)
     .option('--force', 'replace existing factory files')
-    .action(async (o: { yes?: boolean; nonInteractive?: boolean; tracker?: TrackerName; trackerProject?: string; harness?: HarnessId[]; tier?: Tier; autonomy?: number; force?: boolean }) => {
+    .option('--allow-external', 'permit files outside the project')
+    .action(async (o: { yes?: boolean; nonInteractive?: boolean; tracker?: TrackerName; trackerProject?: string; harness?: HarnessId[]; tier?: Tier; autonomy?: number; force?: boolean; allowExternal?: boolean }) => {
       await runInit(ctx, {
         yes: o.yes === true || o.nonInteractive === true,
         force: o.force === true,
+        allowExternal: o.allowExternal === true,
         ...(o.tracker ? { tracker: o.tracker } : {}),
         ...(o.trackerProject ? { trackerProject: o.trackerProject } : {}),
         ...(o.harness ? { harnesses: o.harness } : {}),

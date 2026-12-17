@@ -19,8 +19,9 @@ ${fence}`;
 
 const list = (lines: string[]): string => lines.map((l) => `- ${l.replace(/\n/g, '\n  ')}`).join('\n');
 
-const commandList = (checks: Record<string, string[]>): string =>
-  Object.keys(checks).length === 0 ? '- (none configured; say clearly what you verified and how)' : list(Object.values(checks).map((c) => `\`${c.join(' ')}\``));
+/** Names only. The commands stay in the configuration, because an argument can be a credential. */
+const checkList = (checks: string[]): string =>
+  checks.length === 0 ? '- (none configured; say clearly what you verified and how)' : list(checks.map((name) => `\`${name}\``));
 
 export function planPrompt(item: FactoryItem, spec: string): string {
   return `You are the ARCHITECT in a software factory. Plan this change. Do not edit any file.
@@ -37,7 +38,7 @@ Read the relevant code first. Check whether the outcome already exists. Then wri
 5. Open questions, only if the work cannot start without an answer.`;
 }
 
-export function buildPrompt(item: FactoryItem, spec: string, plan: string, checks: Record<string, string[]>): string {
+export function buildPrompt(item: FactoryItem, spec: string, plan: string, checks: string[]): string {
   return `You are the BUILDER in a software factory. Implement this change in the current checkout, on branch
 ${item.branch ?? '(current)'}.
 
@@ -51,14 +52,15 @@ Rules:
 - Make the smallest complete change. Add or update tests, including the failure cases.
 - Stay in this checkout and branch. Do not merge, push, or edit factory.yaml, models.yaml or .factory/.
 - Remove debugging leftovers and unused code before you finish.
-- These commands must pass. The factory runs them again itself:
-${commandList(checks)}
+- These checks must pass. Their commands are in factory.yaml under checks.required. The factory runs
+  them again itself:
+${checkList(checks)}
 - Commit your work. Then reply with what changed, what you ran and what you did not verify.
 
 A model from another family will review the exact commit you leave behind.`;
 }
 
-export function repairPrompt(item: FactoryItem, repairs: string[], checks: Record<string, string[]>): string {
+export function repairPrompt(item: FactoryItem, repairs: string[], checks: string[]): string {
   return `You are the BUILDER. Your change for "${item.title}" (branch ${item.branch ?? ''}, commit ${item.headSha?.slice(0, 12) ?? ''}) was
 not accepted. Handle all of these points in one batch:
 
@@ -66,8 +68,8 @@ ${list(repairs)}
 
 Reproduce each problem before you fix it, and add a regression test where one is possible. If a point
 is wrong, say why with evidence instead of changing code. Keep unrelated code as it is.
-These commands must pass:
-${commandList(checks)}
+These checks must pass. Their commands are in factory.yaml under checks.required:
+${checkList(checks)}
 Commit your work and reply with a short summary.`;
 }
 
@@ -109,14 +111,17 @@ function verdictRules(item: FactoryItem): string {
 - BLOCKED: you could not judge it. Say what is missing.`;
 }
 
-export function reviewPrompt(item: FactoryItem, spec: string, checkSummary: string): string {
-  const previous = item.reviews.at(-1);
-  const focus = previous
-    ? `This is a follow-up review. Confirm that each earlier finding is really fixed, then check that the
+export function reviewPrompt(item: FactoryItem, spec: string, checkSummary: string, kind: 'full' | 'followup'): string {
+  const earlier = item.reviews.at(-1)?.findings ?? [];
+  const focus = kind === 'full'
+    ? `This is the only full review. Report everything that matters now, in one batch.`
+    : earlier.length === 0
+      ? `This is a follow-up review. No earlier findings are on record, because the review before gave no usable
+answer or the change moved on after it. Judge the whole change, and report everything in one batch.`
+      : `This is a follow-up review. Confirm that each earlier finding is really fixed, then check that the
 repair broke nothing else. Earlier findings:
 
-${list(previous.findings.map((f) => `[${f.severity}] ${f.title}: ${f.evidence}`))}`
-    : `This is the only full review. Report everything that matters now, in one batch.`;
+${list(earlier.map((f) => `[${f.severity}] ${f.title}: ${f.evidence}`))}`;
   return `You are the independent REVIEWER in a software factory. You did not write this change and you belong to
 a different model family than its author. Do not edit, commit or push anything.
 
@@ -148,7 +153,7 @@ states. Run the capture script of that skill with these options, and keep flow f
   --commit ${item.headSha ?? ''} ${viewports.map((v) => `--viewport ${v}`).join(' ')} --out "${evidenceDir}"
 
 The factory checks the capture.json in that folder: this commit, a clean checkout, no failed step and
-a capture at every size. Without it, a PASS does not count. Answer BLOCKED if you cannot capture.
+a readable PNG of the right size for every viewport. Without it, a PASS does not count. Answer BLOCKED if you cannot capture.
 ${video ? '\nAlso record a short walkthrough with the demo-video skill and save it in the same folder.\n' : ''}
 Check: can a new user finish the task unaided, is anything cut off or overlapping, can everything be
 reached by keyboard, is the contrast sufficient, and does it match the rest of the product.

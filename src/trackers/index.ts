@@ -14,7 +14,7 @@ export async function createTracker(ctx: Context, root: string, config: FactoryC
   const { provider, local, github, linear, jira } = config.tracker;
   switch (provider) {
     case 'local':
-      return new LocalSpecsAdapter(path.resolve(root, local.path), ctx.now);
+      return new LocalSpecsAdapter(path.resolve(root, local.path), ctx.now, root);
     case 'github': {
       const repo = github.repo ?? (await detectGit(ctx.exec, root)).githubRepo;
       if (!repo) throw new FactoryError('Set tracker.github.repo in factory.yaml: no GitHub remote was found.');

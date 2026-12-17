@@ -8,16 +8,18 @@ import type { Tier } from '../config/models-schema.js';
 import type { Context } from '../context.js';
 import { AUTONOMY_LEVELS, describeAutonomy } from '../core/autonomy.js';
 import { detectGit } from '../detect/git.js';
-import { detectHarnesses, type DetectedHarness } from '../detect/harnesses.js';
+import { HARNESS_DEFINITIONS, detectHarnesses, type DetectedHarness } from '../detect/harnesses.js';
 import { detectStack } from '../detect/stack.js';
 import { SPEC_FOLDERS } from '../trackers/local.js';
 import { FactoryError } from '../util/errors.js';
-import { readIfExists, writeFileAtomic } from '../util/fs.js';
+import { readIfExists, staysInside, writeFileAtomic } from '../util/fs.js';
 import { runInstall } from './install.js';
 
 export interface InitOptions {
   yes?: boolean;
   force?: boolean;
+  /** Permits files outside the project, for example a shared models file. */
+  allowExternal?: boolean;
   tracker?: TrackerName;
   /** Linear team key, Jira project key or GitHub owner/name. */
   trackerProject?: string;
@@ -218,15 +220,26 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
   // The example only appears with the folder itself, so deleting it is permanent.
   const specs = path.relative(root, path.resolve(root, config.tracker.local.path)).split(path.sep).join('/') || '.';
   const firstSpecs = !fs.existsSync(path.join(root, specs));
+  const keepers = SPEC_FOLDERS.map((folder) => `${specs}/${folder}/.gitkeep`);
+  const harnesses = options.harnesses ?? config.harness.enabled;
+  if (!options.allowExternal) {
+    // A path in a kept configuration, or a linked folder, can lead out of the project.
+    const skills = harnesses.flatMap((id) => HARNESS_DEFINITIONS[id].skillDirs).map((dir) => `${dir}/skill`);
+    const missing = [...Object.keys(files), ...keepers].filter((file) => options.force || !fs.existsSync(path.resolve(root, file)));
+    const outside = [...missing, ...skills, '.factory/state.json'].find((file) => !staysInside(root, path.resolve(root, file)));
+    if (outside) {
+      throw new FactoryError(`${path.resolve(root, path.dirname(outside))} leads out of the project, so nothing was written. Change the path, or add --allow-external if that is intended.`);
+    }
+  }
   for (const [file, content] of Object.entries(files)) write(file, content);
-  for (const folder of SPEC_FOLDERS) write(`${specs}/${folder}/.gitkeep`, '', false);
+  for (const file of keepers) write(file, '', false);
   if (firstSpecs) write(`${specs}/inbox/example-form-retry.md`, template('example-spec.md', {}), false);
   if (ignoreFactoryDir(root)) written.push('.gitignore');
 
   for (const file of written.filter((f) => !f.endsWith('.gitkeep'))) ctx.out.log(`  wrote ${file}`);
   for (const file of kept.filter((f) => !f.endsWith('.gitkeep'))) ctx.out.log(`  kept  ${file} (use --force to replace it)`);
   ctx.out.log('');
-  await runInstall({ ...ctx, cwd: root }, { harnesses: options.harnesses ?? config.harness.enabled });
+  await runInstall({ ...ctx, cwd: root }, { harnesses });
 
   ctx.out.log(`
 Ready. Models are pinned to preset ${models.preset}; agents run in ${config.harness.mode} mode.

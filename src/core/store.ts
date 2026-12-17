@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FactoryError } from '../util/errors.js';
-import { readIfExists, writeFileAtomic } from '../util/fs.js';
+import { isAlive, readIfExists, writeFileAtomic } from '../util/fs.js';
 import { ITEM_STATES, type FactoryItem } from './state.js';
 
 /** A tracker update that could not be confirmed and must be retried. */
@@ -137,15 +137,5 @@ export class Store {
       }
     }
     throw new FactoryError('Could not lock .factory/. Try again.');
-  }
-}
-
-function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }

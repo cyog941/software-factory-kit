@@ -8,7 +8,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -53,6 +55,70 @@ class Stop extends Error {
 }
 
 const isLocal = (url) => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
+
+/**
+ * Every request of the browser goes through this small proxy, and only this machine is answered. The
+ * check therefore happens before a connection exists, for pages, scripts, sockets and each hop of a
+ * redirect. Playwright's own request routing does not see redirects.
+ */
+async function startLocalProxy() {
+  const target = (address, defaultPort) => {
+    const url = URL.canParse(address) ? new URL(address) : undefined;
+    if (!url || !isLocal(url)) return undefined;
+    // Not every system resolves names such as app.localhost.
+    const host = url.hostname.endsWith('.localhost') ? 'localhost' : url.hostname.replace(/^\[|\]$/g, '');
+    return { host, port: Number(url.port || defaultPort), path: url.pathname + url.search };
+  };
+  const server = http.createServer((request, response) => {
+    const to = target(request.url, 80);
+    if (!to) return request.destroy();
+    const upstream = http.request({ ...to, method: request.method, headers: request.headers, agent: false }, (answer) => {
+      response.writeHead(answer.statusCode, answer.statusMessage, answer.rawHeaders);
+      answer.pipe(response);
+    });
+    upstream.on('error', () => response.destroy());
+    response.on('close', () => upstream.destroy());
+    request.pipe(upstream);
+  });
+  // https and WebSocket connections ask for a tunnel. Either end can stay open for as long as it likes.
+  const sockets = new Set();
+  server.on('connection', (socket) => sockets.add(socket));
+  server.on('connect', (request, socket, head) => {
+    const to = target(`https://${request.url}`, 443);
+    socket.on('error', () => undefined);
+    if (!to) return socket.destroy();
+    const upstream = net.connect(to.port, to.host, () => {
+      socket.write('HTTP/1.1 200 Connection established\r\n\r\n');
+      upstream.write(head);
+      upstream.pipe(socket).pipe(upstream);
+    });
+    sockets.add(upstream);
+    upstream.on('error', () => socket.destroy());
+    socket.on('close', () => upstream.destroy());
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const close = () => {
+    server.close();
+    for (const socket of sockets) socket.destroy();
+  };
+  return { address: `http://127.0.0.1:${server.address().port}`, close };
+}
+
+/** Reports what the pages wanted from other machines. The browser's own background traffic is not listed. */
+function watchRequests(context, refused, onLeave) {
+  context.on('request', (request) => {
+    if (!/^https?:/.test(request.url()) || isLocal(new URL(request.url()))) return;
+    const { hostname } = new URL(request.url());
+    refused.add(hostname);
+    if (!request.isNavigationRequest()) return;
+    try {
+      if (request.frame().parentFrame()) return;
+    } catch {
+      // The frame does not exist yet, so this is a new page.
+    }
+    onLeave(hostname);
+  });
+}
 
 function readOptions() {
   let values;
@@ -172,20 +238,20 @@ async function recordFlow(options, revision, report) {
   let browser;
   let page;
   let context;
-  // A redirect or a link can leave this machine as well. Close that page before anything is done there.
+  // The proxy refuses other machines. A page from one is a failed step, not just a missing part.
   let left;
-  const stayLocal = (opened) =>
-    opened.on('framenavigated', (frame) => {
-      if (frame !== opened.mainFrame() || !/^https?:/.test(frame.url()) || isLocal(new URL(frame.url()))) return;
-      left ??= new URL(frame.url()).hostname;
-      opened.close().catch(() => undefined);
-    });
+  const refused = new Set();
+  const proxy = options['allow-remote'] ? undefined : await startLocalProxy();
   // A folder of its own, because the output folder can hold files that are not ours to delete.
   const scratch = fs.mkdtempSync(path.join(options.out, 'recording-'));
   const discard = () => fs.rmSync(scratch, { recursive: true, force: true });
   try {
     const playwright = await loadPlaywright();
-    browser = await playwright.chromium.launch({ slowMo: 120, ...(options.channel ? { channel: options.channel } : {}) });
+    browser = await playwright.chromium.launch({
+      slowMo: 120,
+      ...(options.channel ? { channel: options.channel } : {}),
+      ...(proxy ? { proxy: { server: proxy.address } } : {}),
+    });
     context = await browser.newContext({
       viewport: options.size,
       recordVideo: { dir: scratch, size: options.size },
@@ -193,10 +259,11 @@ async function recordFlow(options, revision, report) {
     });
     context.setDefaultTimeout(10_000);
     if (!options['no-captions']) await context.addInitScript(installPointer);
-    if (!options['allow-remote']) context.on('page', stayLocal);
+    if (proxy) watchRequests(context, refused, (host) => (left ??= host));
     page = await context.newPage();
   } catch (error) {
     await browser?.close();
+    proxy?.close();
     discard();
     throw new Stop(
       EXIT.unavailable,
@@ -230,6 +297,7 @@ or record the screen with any tool and convert that file with --input.`,
     const flow = (await import(pathToFileURL(path.resolve(options.flow)).href)).default;
     if (typeof flow !== 'function') throw new Error(`${options.flow} must export a default function`);
     await flow({ page, step, url: options.url, viewport: { name: `${options.size.width}x${options.size.height}`, ...options.size } });
+    if (left) throw new Error('left this machine');
     if (report.steps.length === 0) throw new Error('The flow finished without calling step().');
   } catch (error) {
     const reason = left ? `The page went to ${left}, which is not this machine. Add --allow-remote only for a test environment.` : firstLine(error);
@@ -241,6 +309,8 @@ or record the screen with any tool and convert that file with --input.`,
   fs.renameSync(await video.path(), raw);
   discard();
   await browser.close();
+  proxy?.close();
+  if (refused.size > 0) console.log(`WARN Not loaded, because only this machine is allowed: ${[...refused].join(', ')}`);
   return raw;
 }
 

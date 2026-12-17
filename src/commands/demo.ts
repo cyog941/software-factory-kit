@@ -313,7 +313,7 @@ export async function runDemo(ctx: Context, options: { keep?: boolean } = {}): P
         visual: { enabled: false },
       }),
       models: scriptedModels(),
-      tracker: new LocalSpecsAdapter(path.join(repo, 'specs'), ctx.now),
+      tracker: new LocalSpecsAdapter(path.join(repo, 'specs'), ctx.now, repo),
       harness,
     });
     const [item] = await coordinator.run({ once: true });

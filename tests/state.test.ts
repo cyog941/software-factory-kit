@@ -8,7 +8,7 @@ import { Store, safeName } from '../src/core/store.js';
 import { parseVerdict } from '../src/core/verdict.js';
 import { NOW, SHA_A, SHA_B, item, review, tempDir, write } from './helpers/fakes.js';
 
-const passed = { sha: SHA_A, results: [{ name: 'test', command: ['t'], passed: true, durationMs: 1 }] };
+const passed = { sha: SHA_A, results: [{ name: 'test', passed: true, durationMs: 1 }] };
 const reviewed = (overrides: Partial<FactoryItem> = {}): FactoryItem =>
   item({ state: 'reviewing', headSha: SHA_A, authorFamilies: ['anthropic'], reviews: [review()], checks: passed, ...overrides });
 

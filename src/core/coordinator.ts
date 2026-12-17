@@ -224,7 +224,8 @@ export class Coordinator {
       if (i.state === 'completed' || (!i.claimed && !work)) return true;
       // Someone moved a blocked item back into the queue: that is the decision to resume it.
       if (i.state === 'blocked' && !(i.claimed && work)) return true;
-      if (!mayBuild(this.level) && i.planned) return !work || !this.changed(i, work);
+      if (!mayBuild(this.level) && wasBuilt(i)) return true;
+      if (!mayBuild(this.level) && i.planned) return !work || !this.outdated(i, work);
       return i.state === 'ready_for_approval' && !mayMergeAlone(this.level, i);
     };
     const rank = (i: FactoryItem): number => ({ queued: 1, ready_for_approval: 2 })[(i.blockedFrom ?? i.state) as string] ?? 0;
@@ -248,29 +249,60 @@ export class Coordinator {
     return undefined;
   }
 
+  /**
+   * Opens the item a person named. It must be marked as ready like any other, because the tracker is
+   * where work is released. Resuming a blocked item by name is the one exception: that is a decision too.
+   */
   private async open(id: string): Promise<FactoryItem> {
     const known = this.store.get(id);
     if (known && known.state !== 'blocked' && (known.claimed || known.state === 'completed')) return known;
     const work = await this.tracker.get(id);
     if (!work) throw new FactoryError(`${this.tracker.name} has no item "${id}".`);
+    const resumes = known?.state === 'blocked';
+    if (!resumes && !known?.resumed && !(await this.isReady(work.id))) {
+      throw new FactoryError(`Item ${work.id} is not marked as ready in ${this.tracker.name}, so it is not started. Mark it as ready first.`);
+    }
     if (!known) return this.adopt(work);
     await this.refresh(known, work);
+    if (resumes) {
+      known.resumed = true;
+      this.store.put(known);
+    }
     return known;
+  }
+
+  private async isReady(id: string): Promise<boolean> {
+    return (await this.tracker.listReady()).some((w) => w.id === id);
+  }
+
+  /** True when the plan and the classification on file are not about the request as it is now. */
+  private outdated(item: FactoryItem, work: WorkItem): boolean {
+    return this.changed(item, work) || this.lost(item);
+  }
+
+  /** True when the saved request or plan is gone. Agents must never work from an empty one. */
+  private lost(item: FactoryItem): boolean {
+    const missing = (name: string): boolean => this.store.readArtifact(item.id, name) === undefined;
+    return item.request === undefined || missing('spec.md') || (item.planned === true && missing('plan.md'));
   }
 
   /** Brings an unclaimed or blocked item in line with the request as it is now. */
   private async refresh(item: FactoryItem, work: WorkItem): Promise<void> {
     if (item.claimed && item.state !== 'blocked') return;
-    if (this.changed(item, work)) await this.startOver(item, work);
+    if (!mayBuild(this.level) && wasBuilt(item)) {
+      throw new FactoryError(`Item ${item.id} was started at a higher level. Autonomy level 0 only plans, so its branch, worktree and files stay as they are.`);
+    }
+    if (this.outdated(item, work)) await this.startOver(item, work);
     else if (item.state === 'blocked') this.resume(item, work);
   }
 
   /** Another request needs its own classification, plan and candidate. The old branch is kept. */
   private async startOver(item: FactoryItem, work: WorkItem): Promise<void> {
     if (reviewsUsed(item) > 0) {
+      if (this.lost(item)) throw new FactoryError(`Item ${item.id}: ${requeueAdvice(item)}`);
       throw new FactoryError(`Item ${item.id} was reviewed for another request than it has now. Put the new scope into a new item, or restore the old text.`);
     }
-    if (item.branch) this.say(`${item.id}: the request changed, so the work starts over. The earlier attempt stays on ${item.branch}.`);
+    if (item.branch) this.say(`${item.id}: the request changed or its saved files are missing, so the work starts over. The earlier attempt stays on ${item.branch}.`);
     if (item.worktree && !this.harness.managesWorktrees) await this.git.removeWorktree(item.worktree);
     this.store.archiveArtifacts(item.id);
     const now = this.ctx.now();
@@ -323,9 +355,11 @@ export class Coordinator {
     this.say(`\n${item.id}: ${item.title}`);
     try {
       for (;;) {
+        const active = !['ready_for_approval', 'completed', 'blocked'].includes(item.state);
         if (!mayBuild(this.level) && !['queued', 'planning', 'completed', 'blocked'].includes(item.state)) {
           this.wait(item, `paused in ${item.state}, because autonomy level ${this.level} only plans`);
         }
+        if (active && this.lost(item)) await this.block(item, requeueAdvice(item));
         switch (item.state) {
           case 'queued':
             // Level 0 changes nothing, and that includes the tracker.
@@ -389,8 +423,14 @@ export class Coordinator {
 
   private async claim(item: FactoryItem): Promise<void> {
     if (item.claimed) return;
+    // The item may have been planned long ago. What counts is what the tracker says now.
+    const ready = (await this.tracker.listReady()).find((w) => w.id === item.id);
+    const work = ready ?? (item.resumed ? await this.tracker.get(item.id) : undefined);
+    if (!work) return this.wait(item, `${this.tracker.name} does not list this item as ready any more`);
+    if (this.changed(item, work)) return this.wait(item, 'the request changed since it was planned. The next run plans it again');
     if (!(await this.tracker.claim(item.id))) return this.wait(item, `${this.tracker.name} says this item is no longer available`);
     item.claimed = true;
+    delete item.resumed;
     this.store.put(item);
   }
 
@@ -424,7 +464,7 @@ export class Coordinator {
 
     const spec = this.spec(item);
     const plan = this.store.readArtifact(item.id, 'plan.md') ?? '';
-    const checks = this.config.checks.required;
+    const checks = Object.keys(this.config.checks.required);
     const repairs = item.pendingRepairs;
 
     // Only harnesses that keep threads can continue one, and only with the same model family.
@@ -498,7 +538,7 @@ export class Coordinator {
 
     if (failed.length > 0) {
       item.failedBuilds++;
-      item.pendingRepairs = failed.map((r) => `Check "${r.name}" (${r.command.join(' ')}) fails:\n${r.output ?? ''}`);
+      item.pendingRepairs = failed.map((r) => `Check "${r.name}" fails:\n${r.output ?? ''}`);
       this.store.put(item);
       if (item.failedBuilds >= MAX_FAILED_BUILDS) {
         return this.block(item, `The checks failed ${item.failedBuilds} times in a row: ${failed.map((r) => r.name).join(', ')}.`);
@@ -524,7 +564,7 @@ export class Coordinator {
     item.reviewAttempts = number;
     this.store.put(item);
     const { answer, verdict } = await this.judge(item, 'reviewer', route.model, {
-      prompt: reviewPrompt(item, this.spec(item), describeChecks(item.checks!.results)),
+      prompt: reviewPrompt(item, this.spec(item), describeChecks(item.checks!.results), allowance.kind),
       resultName: `review-${number}.json`,
     });
     const family = answer.family ?? route.model.family;
@@ -759,7 +799,8 @@ export class Coordinator {
       title: item.title,
       model,
       repoRoot: this.root,
-      allowedCommands: Object.values(this.config.checks.required),
+      // A command with a credential in it is not handed to another program, not even as a permission.
+      allowedCommands: Object.values(this.config.checks.required).filter((c) => this.clean(c.join(' ')) === c.join(' ')),
       resultFile: path.join(this.store.paths.artifacts(item.id), resultName),
       timeoutMs: this.config.harness.timeout_minutes * 60_000,
     });
@@ -792,7 +833,7 @@ export class Coordinator {
     if (item.setupDone) return;
     const failed = (await this.setup(item.worktree!)).find((r) => !r.passed);
     if (failed) {
-      const what = this.clean(`Setup command "${failed.command.join(' ')}" failed`);
+      const what = `Preparing the worktree failed (${failed.name} of checks.setup)`;
       return this.block(item, `${what}: ${failed.output ?? ''}`, `${what}. ${LOCAL_DETAILS}`);
     }
     item.setupDone = true;
@@ -800,7 +841,7 @@ export class Coordinator {
   }
 
   private setup(cwd: string): Promise<CheckResult[]> {
-    return this.check(cwd, Object.fromEntries(this.config.checks.setup.map((c) => [c.join(' '), c])));
+    return this.check(cwd, Object.fromEntries(this.config.checks.setup.map((c, i) => [`command ${i + 1}`, c])));
   }
 
   private check(cwd: string, commands = this.config.checks.required): Promise<CheckResult[]> {
@@ -910,6 +951,14 @@ export class Coordinator {
     if (remaining.length > 0) this.say(`WARN ${remaining.length} update(s) to ${this.tracker.name} are still waiting.`);
   }
 }
+
+/** Level 0 may revise its own plans, but nothing that a higher level has begun. */
+const wasBuilt = (item: FactoryItem): boolean => item.claimed || item.branch !== undefined;
+
+const requeueAdvice = (item: FactoryItem): string =>
+  `The saved request or plan of this item is missing, so no agent was started. Re-queue this item: ${
+    reviewsUsed(item) > 0 ? 'put its text into a new item, because the reviews of this one cannot be matched any more.' : 'mark it as ready again, and it starts over with a new plan.'
+  }`;
 
 function describeChecks(results: CheckResult[]): string {
   return results.length === 0 ? 'none are configured' : results.map((r) => `${r.name} ${r.passed ? 'passed' : 'failed'}`).join(', ');

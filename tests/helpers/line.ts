@@ -4,7 +4,7 @@ import type { Context } from '../../src/context.js';
 import { Coordinator } from '../../src/core/coordinator.js';
 import type { DispatchRequest, DispatchResult, HarnessAdapter, Role } from '../../src/harnesses/types.js';
 import { LocalSpecsAdapter } from '../../src/trackers/local.js';
-import { NOW, factoryConfig, git, preset, tempRepo, testContext, write, type TestContext } from './fakes.js';
+import { NOW, factoryConfig, git, png, preset, tempRepo, testContext, write, type TestContext } from './fakes.js';
 
 export type Step = (request: DispatchRequest) => Partial<DispatchResult>;
 
@@ -58,7 +58,7 @@ export function captures(request: DispatchRequest, overrides: Record<string, unk
   const dir = /--out "([^"]+)"/.exec(request.prompt)![1]!;
   const shots = ['1440x900', '390x844'].map((viewport) => ({ viewport, step: 'Home', file: `${viewport}-01-home.png` }));
   const manifest = { version: 1, status: 'captured', commit: git(request.cwd, ['rev-parse', 'HEAD']), dirty: false, shots, failures: [], ...overrides };
-  write(dir, { 'capture.json': JSON.stringify(manifest), ...(skipFile ? {} : Object.fromEntries(shots.map((s) => [s.file, 'png']))) });
+  write(dir, { 'capture.json': JSON.stringify(manifest), ...(skipFile ? {} : Object.fromEntries(shots.map((s) => [s.file, png(...(s.viewport.split('x').map(Number) as [number, number]))]))) });
 }
 
 export interface FakePr {
@@ -111,7 +111,7 @@ export function line(options: { specs?: Record<string, string>; config?: Record<
   const ctx = testContext({ cwd: root });
   if (options.exec) ctx.exec = options.exec(ctx);
   const harness = new FakeHarness();
-  const tracker = new LocalSpecsAdapter(path.join(root, 'specs'), () => NOW);
+  const tracker = new LocalSpecsAdapter(path.join(root, 'specs'), () => NOW, root);
   const coordinator = (overrides: Record<string, unknown> = {}): Coordinator =>
     new Coordinator({
       ctx,

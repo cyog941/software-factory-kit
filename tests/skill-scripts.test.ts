@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,36 +14,64 @@ const URL = 'http://localhost:3000';
 /** Behaves like the parts of Playwright that the scripts use, without a browser. */
 const PLAYWRIGHT = `
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+let proxy;
+/** What a browser does with its proxy. Without one, the request would go out to that machine. */
+const viaProxy = (url) => new Promise((resolve, reject) => {
+  const { hostname: host, port } = new URL(proxy.server);
+  http.get({ host, port, path: url }, (answer) => {
+    let text = '';
+    answer.on('data', (part) => { text += part; }).on('end', () => resolve(text));
+  }).on('error', () => reject(new Error('net::ERR_EMPTY_RESPONSE')));
+});
+const isRemote = (url) => !['localhost', '127.0.0.1'].includes(new URL(url).hostname);
 const browser = {
   version: () => '1.0',
   close: async () => {},
   newContext: async ({ viewport, recordVideo }) => ({
     setDefaultTimeout() {},
     addInitScript: async () => {},
-    on(event, handler) { if (event === 'page') this.opened = handler; },
+    on(event, handler) { this[event] = handler; },
     close: async () => {},
     async newPage() {
       const handlers = {};
       let address = 'about:blank';
       const video = recordVideo && path.join(recordVideo.dir, 'raw.webm');
       if (video) { fs.mkdirSync(recordVideo.dir, { recursive: true }); fs.writeFileSync(video, 'webm'); }
+      const request = (url, navigation) => this.request?.({ url: () => url, isNavigationRequest: () => navigation, frame: () => ({ parentFrame: () => null }) });
       const page = {
         mainFrame: () => page,
         on: (event, handler) => { handlers[event] = handler; },
         url: () => address,
-        goto: async (to) => { address = process.env.REDIRECT ?? to; handlers.framenavigated?.(page); handlers.pageerror?.(new Error('boom')); },
+        goto: async (to) => {
+          // Each hop of a redirect is a request of its own. Nothing answers on local addresses here.
+          for (const hop of (process.env.HOPS ?? to).split(' ')) {
+            address = hop;
+            request(hop, true);
+            if (isRemote(hop) && proxy) await viaProxy(hop);
+            if (isRemote(hop)) fs.appendFileSync('.factory/contacted.log', hop + '\\n');
+          }
+          if (process.env.ASSET) {
+            request(process.env.ASSET, false);
+            // A live connection that nobody closes, like a WebSocket.
+            const { hostname: host, port } = new URL(proxy.server);
+            http.request({ host, port, method: 'CONNECT', path: new URL(process.env.ASSET).host }).on('connect', (_answer, socket) => socket.unref()).on('error', () => undefined).end();
+            await viaProxy(process.env.ASSET).then((text) => fs.writeFileSync('.factory/asset.txt', text), () => undefined);
+          }
+          handlers.framenavigated?.(page); handlers.pageerror?.(new Error('boom'));
+        },
         close: async () => {},
         screenshot: async ({ path: file }) => fs.writeFileSync(file, 'png'),
         evaluate: async (fn) => (fn.name === 'measurePage' && viewport.width < 500 ? [['sideways-scroll', 'too wide']] : []),
         video: () => ({ path: async () => video }),
       };
-      this.opened?.(page);
+      this.page?.(page);
       return page;
     },
   }),
 };
-export const chromium = { launch: async () => { if (process.env.NO_BROWSER) throw new Error('no browser binary'); return browser; } };
+export const chromium = { launch: async (options) => { proxy = options.proxy; if (process.env.NO_BROWSER) throw new Error('no browser binary'); return browser; } };
 `;
 const INSTALLED = {
   'node_modules/playwright/package.json': '{"name":"playwright","version":"1.0.0","type":"module","exports":"./index.js"}',
@@ -61,7 +90,7 @@ const project = (files: Record<string, string> = INSTALLED): string =>
   tempRepo({ 'package.json': '{"type":"module"}', '.gitignore': '.factory/\n', 'flow.mjs': FLOW, 'broken.mjs': BROKEN_FLOW, ...files });
 
 function run(script: string, cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): { code: number | null; output: string } {
-  const result = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...gitEnv, ...env } });
+  const result = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', timeout: 30_000, env: { ...gitEnv, ...env } });
   return { code: result.status, output: result.stdout + result.stderr };
 }
 
@@ -177,10 +206,47 @@ describe.each([
   it('stops when a page leaves this machine', () => {
     const root = project();
     const args = ['--url', URL, '--flow', 'flow.mjs', '--out', '.factory/out'];
-    const env = { REDIRECT: 'https://app.example.com/login' };
+    write(root, { '.factory/.gitkeep': '' });
+    const env = { HOPS: `${URL}/start https://app.example.com/login` };
     expect(run(script, root, args, env)).toMatchObject({ code: 1, output: expect.stringContaining('went to app.example.com') as string });
     expect(JSON.parse(read(root, report))).toMatchObject({ status: 'failed' });
+    expect(exists(root, '.factory/contacted.log')).toBe(false);
     expect(run(script, root, [...args, '--allow-remote'], env).code).toBe(0);
+    expect(read(root, '.factory/contacted.log')).toContain('app.example.com');
+  });
+
+  it('never contacts another machine, also when the redirects lead back here', () => {
+    const root = project();
+    write(root, { '.factory/.gitkeep': '' });
+    const env = { HOPS: `${URL}/start http://sso.example.com/check ${URL}/done` };
+    const { code, output } = run(script, root, ['--url', URL, '--flow', 'flow.mjs', '--out', '.factory/out'], env);
+    expect(code).toBe(1);
+    expect(output).toContain('went to sso.example.com');
+    expect(exists(root, '.factory/contacted.log')).toBe(false);
+  });
+
+  it('refuses parts of a page from other machines, says so, and goes on', () => {
+    const root = project();
+    write(root, { '.factory/.gitkeep': '' });
+    const { code, output } = run(script, root, ['--url', URL, '--flow', 'flow.mjs', '--out', '.factory/out'], { ASSET: 'http://cdn.example.com/font.woff' });
+    expect(code, output).toBe(0);
+    expect(output).toContain('only this machine is allowed: cdn.example.com');
+    expect(exists(root, '.factory/asset.txt')).toBe(false);
+  });
+
+  it('passes requests to this machine on', async () => {
+    const root = project();
+    write(root, { '.factory/.gitkeep': '', 'server.mjs': "import http from 'node:http'; const s = http.createServer((q, r) => r.end('hello ' + q.url)).listen(0, '127.0.0.1', () => console.log(s.address().port));" });
+    const server = spawn(process.execPath, [path.join(root, 'server.mjs')]);
+    try {
+      const port = await new Promise((resolve) => server.stdout.once('data', (data: Buffer) => resolve(data.toString().trim())));
+      const { code, output } = run(script, root, ['--url', URL, '--flow', 'flow.mjs', '--out', '.factory/out'], { ASSET: `http://127.0.0.1:${String(port)}/a?b=1` });
+      expect(code, output).toBe(0);
+      expect(read(root, '.factory/asset.txt')).toBe('hello /a?b=1');
+    } finally {
+      server.kill();
+      await once(server, 'exit');
+    }
   });
 });
 

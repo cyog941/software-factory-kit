@@ -63,6 +63,161 @@ describe('lowering autonomy to 0', () => {
   });
 });
 
+describe('work that a higher level left behind', () => {
+  it.each(['inbox', 'blocked'])('keeps its worktree, branch and files at level 0 when the request in %s changed', async (folder) => {
+    const setup = line();
+    setup.harness.steps.builder = [builds({ 'work.txt': 'x\n' }), () => ({ status: 'failed', error: 'x' })];
+    const fails = { checks: { required: { test: [process.execPath, '-e', 'process.exit(1)'] } } };
+    await setup.coordinator(fails).run();
+    const before = saved(setup);
+    expect(before).toMatchObject({ state: 'blocked', branch: 'factory/a' });
+    if (folder === 'inbox') move(setup.root, 'blocked', 'inbox');
+    spec(setup.root, folder, '# Add a thing\n\nAnother scope.\n');
+    const calls = setup.harness.calls.length;
+
+    expect(await setup.coordinator(autonomy(0)).run()).toEqual([]);
+    await expect(setup.coordinator(autonomy(0)).run({ item: 'a' })).rejects.toThrow(/level 0 only plans/);
+    expect(saved(setup)).toEqual(before);
+    expect(exists(before.worktree!, 'work.txt')).toBe(true);
+    expect(exists(setup.root, '.factory', 'artifacts', 'a', 'plan.md')).toBe(true);
+    expect(exists(setup.root, '.factory', 'artifacts', 'a', 'superseded-1')).toBe(false);
+    expect(setup.harness.calls).toHaveLength(calls);
+  });
+});
+
+describe('command arguments', () => {
+  const PASSWORD = 'Tr0ub4dor';
+  const files = (dir: string): string[] => (fs.readdirSync(dir, { recursive: true }) as string[]).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile());
+
+  it('never reach saved state, prompts, receipts or the tracker', async () => {
+    const check = (code: string): string[] => [process.execPath, '-e', code, '--', '--password', PASSWORD];
+    const checks = {
+      setup: [check('0')],
+      required: { test: check("console.log('> tool ' + process.argv.slice(1).join(' ')); process.exit(require('fs').existsSync('ok.txt') ? 0 : 1)"), lint: ['node', '--version'] },
+    };
+    const setup = line({ config: { checks } });
+    setup.harness.steps.builder = [builds({ 'a.txt': 'x\n' }), builds({ 'ok.txt': 'x\n' })];
+    expect((await setup.coordinator().run())[0]!.state).toBe('ready_for_approval');
+    const repair = setup.harness.calls.filter((c) => c.role === 'builder')[1]!;
+    expect(repair.prompt).toContain('Check "test" fails:');
+    expect(repair.prompt).toContain('--password [redacted]');
+    for (const call of setup.harness.calls) expect(JSON.stringify(call)).not.toContain(PASSWORD);
+    expect(repair.allowedCommands).toEqual([['node', '--version']]);
+    for (const file of [...files(path.join(setup.root, '.factory')), ...files(path.join(setup.root, 'specs'))]) expect(fs.readFileSync(file, 'latin1'), file).not.toContain(PASSWORD);
+  });
+
+  it('are not named when a setup command fails', async () => {
+    const setup = line({ config: { checks: { setup: [['node', '--version'], ['no-such-tool', '--password', PASSWORD]] } } });
+    const [item] = await setup.coordinator().run();
+    expect(item!.blockedReason).toMatch(/^Preparing the worktree failed \(command 2 of checks\.setup\): /);
+    const note = read(setup.root, 'specs', 'blocked', 'a.md');
+    expect(note).toContain('Preparing the worktree failed (command 2 of checks.setup). The details are in');
+    expect(note).not.toMatch(/no-such-tool|password/);
+    expect(read(setup.root, '.factory', 'state.json')).not.toContain(PASSWORD);
+  });
+});
+
+describe('an item that is named', () => {
+  /** Linear and Jira accept a claim by state alone, so the label has to be checked before. */
+  const lenient = (setup: Line): void => {
+    const claim = setup.tracker.claim.bind(setup.tracker);
+    setup.tracker.claim = async (id) => {
+      await claim(id);
+      return true;
+    };
+  };
+
+  it.each([['planned before', true], ['new', false]])('is not started when it is not ready (%s)', async (_what, planned) => {
+    const setup = line();
+    lenient(setup);
+    if (planned) await setup.coordinator(autonomy(0)).run();
+    const calls = setup.harness.calls.length;
+    spec(setup.root, 'inbox', '---\nstatus: draft\n---\n# Add a thing\n\nMake it work.\n');
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/not marked as ready/);
+    expect(setup.harness.calls).toHaveLength(calls);
+  });
+
+  it('is checked again at the moment of the claim', async () => {
+    for (const [text, reason] of [
+      ['---\nstatus: draft\n---\n# Add a thing\n\nMake it work.\n', /not list this item as ready/],
+      ['# Add a thing\n\nChange the payment total.\n', /request changed since it was planned/],
+    ] as const) {
+      const setup = line();
+      lenient(setup);
+      await setup.coordinator(autonomy(0)).run();
+      // The tracker changes after the item was opened and before it is claimed.
+      const get = setup.tracker.get.bind(setup.tracker);
+      const listReady = setup.tracker.listReady.bind(setup.tracker);
+      let reads = 0;
+      setup.tracker.listReady = async () => {
+        const items = await listReady();
+        if (++reads === 1) spec(setup.root, 'inbox', text);
+        return items;
+      };
+      setup.tracker.get = get;
+      const [item] = await setup.coordinator().run({ item: 'a' });
+      expect(item!.waiting).toMatch(reason);
+      expect(item!.claimed).toBe(false);
+      expect(setup.harness.roles()).toEqual(['architect']);
+    }
+  });
+
+  it('can be resumed from blocked without the ready mark, also after an interruption', async () => {
+    const setup = line();
+    setup.harness.steps.builder = [() => ({ status: 'failed', error: 'x' })];
+    await setup.coordinator().run();
+    expect(saved(setup).state).toBe('blocked');
+    const claim = setup.tracker.claim.bind(setup.tracker);
+    setup.tracker.claim = async () => Promise.reject(new Error('offline'));
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow('offline');
+    setup.tracker.claim = claim;
+    const [item] = await setup.coordinator().run({ item: 'a' });
+    expect(item).toMatchObject({ state: 'ready_for_approval', claimed: true });
+    expect(item!.resumed).toBeUndefined();
+  });
+});
+
+describe('an item whose saved files are missing', () => {
+  it.each(['spec.md', 'plan.md'])('stops before any agent starts, and starts over when it is queued again (%s)', async (file) => {
+    const setup = line();
+    setup.harness.steps.builder = [() => ({ status: 'needs_input', error: 'a question' })];
+    await setup.coordinator().run();
+    expect(saved(setup)).toMatchObject({ state: 'building', claimed: true });
+    fs.rmSync(path.join(setup.root, '.factory', 'artifacts', 'a', file));
+    const calls = setup.harness.calls.length;
+    const [item] = await setup.coordinator().run();
+    expect(item).toMatchObject({ state: 'blocked', blockedReason: expect.stringContaining('Re-queue this item') as string });
+    expect(setup.harness.calls).toHaveLength(calls);
+    expect(read(setup.root, 'specs', 'blocked', 'a.md')).toContain('Re-queue this item');
+
+    move(setup.root, 'blocked', 'inbox');
+    expect((await setup.coordinator().run())[0]!.state).toBe('ready_for_approval');
+    expect(setup.harness.calls.slice(calls).map((c) => c.role)).toEqual(['architect', 'builder', 'reviewer']);
+  });
+
+  it('stops without a saved digest of the request too, and says what to do when it was reviewed', async () => {
+    const setup = line();
+    setup.harness.steps.reviewer = [verdict('BLOCKED')];
+    await setup.coordinator().run();
+    const { store } = setup.coordinator();
+    const item = store.get('a')!;
+    delete item.request;
+    store.put(item);
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/Re-queue this item: put its text into a new item/);
+
+    const active = line();
+    active.harness.steps.builder = [() => ({ status: 'needs_input', error: 'a question' })];
+    await active.coordinator().run();
+    const other = active.coordinator().store;
+    const claimed = other.get('a')!;
+    delete claimed.request;
+    other.put(claimed);
+    const calls = active.harness.calls.length;
+    expect((await active.coordinator().run())[0]).toMatchObject({ state: 'blocked', blockedReason: expect.stringContaining('Re-queue this item') as string });
+    expect(active.harness.calls).toHaveLength(calls);
+  });
+});
+
 describe('approval', () => {
   it('covers only the commit that was shown', async () => {
     const { root, coordinator } = line();
@@ -320,6 +475,7 @@ describe('the visual gate', () => {
     ['the checkout had changes', (r) => captures(r, { dirty: true })],
     ['a size is missing', (r) => captures(r, { shots: [{ viewport: '1440x900', file: '1440x900-01-home.png' }] })],
     ['a file is missing', (r) => captures(r, {}, true)],
+    ['the manifest stands in for the pictures', (r) => captures(r, { shots: ['1440x900', '390x844'].map((viewport) => ({ viewport, file: 'capture.json' })) })],
     ['a file is outside of the folder', (r) => captures(r, { shots: ['1440x900', '390x844'].map((viewport) => ({ viewport, file: '../../spec.md' })) })],
   ])('never accepts PASS when %s', async (_why, capture) => {
     const setup = ui((r) => {
@@ -427,6 +583,19 @@ describe('the review limit', () => {
     expect(item).toMatchObject({ state: 'blocked', reviewAttempts: 3, reviews: [] });
     await expect(coordinator().run({ item: 'a' })).rejects.toThrow(/cannot resume/);
     expect(harness.roles().filter((r) => r === 'reviewer')).toHaveLength(3);
+  });
+
+  it('asks for a follow-up after an answer that could not be used', async () => {
+    const { harness, coordinator } = line();
+    harness.steps.reviewer = [invalid, verdict('REVISE')];
+    await coordinator().run();
+    await coordinator().run({ item: 'a' });
+    const [first, second, third] = harness.calls.filter((c) => c.role === 'reviewer').map((c) => c.prompt);
+    expect(first).toContain('This is the only full review');
+    expect(second).toContain('This is a follow-up review. No earlier findings are on record');
+    expect(second).not.toContain('only full review');
+    expect(third).toContain('Confirm that each earlier finding is really fixed');
+    expect(third).toContain('Duplicate record');
   });
 
   it('is saved before the reviewer starts', async () => {

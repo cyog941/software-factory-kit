@@ -11,6 +11,7 @@ import { loadFactoryConfig, loadModelsConfig } from '../src/config/load.js';
 import type { Context } from '../src/context.js';
 import { Store } from '../src/core/store.js';
 import { detectHarnesses } from '../src/detect/harnesses.js';
+import { createProgram } from '../src/program.js';
 import { exists, fakeExec, git, item, preset, read, tempDir, tempRepo, testContext, write } from './helpers/fakes.js';
 
 const commands = (...names: string[]) => (command: string) => (names.includes(command) ? `/bin/${command}` : undefined);
@@ -83,6 +84,37 @@ describe('init --yes', () => {
     // The agents that the configuration names, not the ones that happen to be detected.
     expect(exists(root, '.codex', 'skills', 'ship', 'SKILL.md') || exists(root, '.agents', 'skills', 'ship', 'SKILL.md')).toBe(true);
     expect(exists(root, '.claude', 'skills')).toBe(false);
+  });
+
+  it.each([
+    ['an absolute path', (out: string) => ({ models: { file: path.join(out, 'models.yaml') } })],
+    ['a path to the parent folder', () => ({ models: { file: '../models.yaml' } })],
+    ['specs elsewhere', (out: string) => ({ tracker: { provider: 'local', local: { path: path.join(out, 'specs') } } })],
+    ['a linked folder', () => ({ models: { file: 'linked/config/models.yaml' } })],
+    ['specs in a linked folder', () => ({ tracker: { provider: 'local', local: { path: 'linked/specs' } } })],
+  ])('writes nothing outside the project for %s, unless that is allowed', async (_what, settings) => {
+    const parent = tempDir();
+    const outside = path.join(parent, 'outside');
+    const root = path.join(parent, 'project');
+    fs.mkdirSync(outside);
+    fs.mkdirSync(root);
+    fs.symlinkSync(outside, path.join(root, 'linked'), 'junction');
+    write(root, { 'factory.yaml': JSON.stringify({ version: 1, project: { name: 'x' }, ...settings(outside) }) });
+    const ctx = testContext({ cwd: root });
+    await expect(runInit(ctx, { yes: true })).rejects.toThrow(/leads out of the project.*--allow-external/);
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(fs.readdirSync(parent).sort()).toEqual(['outside', 'project']);
+    expect(fs.readdirSync(root).sort()).toEqual(['factory.yaml', 'linked']);
+    await createProgram(ctx).parseAsync(['node', 'sfactory', 'init', '--yes', '--allow-external']);
+    expect(fs.readdirSync(outside).length + fs.readdirSync(parent).length).toBeGreaterThan(2);
+  });
+
+  it('does not install skills through a link that leaves the project', async () => {
+    const root = tempRepo();
+    const outside = tempDir();
+    fs.symlinkSync(outside, path.join(root, '.claude'), 'junction');
+    await expect(runInit(testContext({ cwd: root }), { yes: true, harnesses: ['claude'] })).rejects.toThrow(/leads out of the project/);
+    expect(fs.readdirSync(outside)).toEqual([]);
   });
 
   it('writes nothing when the configuration it would keep is damaged', async () => {

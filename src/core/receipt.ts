@@ -25,7 +25,7 @@ export function renderReceipt(item: FactoryItem): string {
     '## Checks',
     '',
     ...(item.checks?.results.length
-      ? item.checks.results.map((c) => `- ${c.passed ? 'PASS' : 'FAIL'} \`${c.command.join(' ')}\` on ${short(item.checks?.sha)}`)
+      ? item.checks.results.map((c) => `- ${c.passed ? 'PASS' : 'FAIL'} \`${c.name}\` on ${short(item.checks?.sha)}`)
       : ['No automated checks are configured.']),
     '',
     '## Reviews',

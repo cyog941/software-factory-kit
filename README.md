@@ -341,7 +341,7 @@ Every agent works with every source of work.
 
 | Command | What it does | Useful options |
 |---|---|---|
-| `sfactory init` | Set up the factory in this project | `--yes` `--tracker` `--harness` `--tier` `--autonomy` |
+| `sfactory init` | Set up the factory in this project | `--yes` `--tracker` `--harness` `--tier` `--autonomy` `--allow-external` |
 | `sfactory install` | Link the skills into your agents | `--all` `--scope user` `--copy` |
 | `sfactory doctor` | Check the setup | `--online` `--json` `--ci` |
 | `sfactory run` | Take ready work through the line | `--once` `--dry-run` `--item <id>` `--approve` |
