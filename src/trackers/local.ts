@@ -54,7 +54,7 @@ export class LocalSpecsAdapter implements TrackerAdapter {
   constructor(
     private readonly dir: string,
     private readonly now: () => Date,
-    /** The trusted project folder. Everything below it must be real. */
+    /** The trusted project folder. Everything between it and the specs must be real. */
     private readonly root: string,
   ) {}
 
@@ -64,7 +64,7 @@ export class LocalSpecsAdapter implements TrackerAdapter {
    */
   private refuseLink(target: string): void {
     const link = firstLink(this.root, target);
-    if (link) throw new FactoryError(`${link} is a link. Specs must be regular files in regular folders. Replace it with the file itself.`);
+    if (link) throw new FactoryError(`${link} is a link. Specs must be regular files in regular folders. Replace it with the file itself, or name the real folder in tracker.local.path.`);
   }
 
   private specs(folders: readonly SpecFolder[] = SPEC_FOLDERS): SpecFile[] {

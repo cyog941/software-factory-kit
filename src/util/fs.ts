@@ -36,7 +36,7 @@ export function writeFileAtomic(file: string, content: string): void {
 
 const sleep = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/** Far longer than any locked step. Only for a lock whose process id is unreadable or used again. */
+/** Far longer than any locked step. Only for a lock that names no process, because its owner died while writing it. */
 const ABANDONED_MS = 10 * 60_000;
 
 export function isAlive(pid: number): boolean {
@@ -51,7 +51,8 @@ export function isAlive(pid: number): boolean {
 
 /**
  * Runs a short read-modify-write step that no other process may interleave with. The lock names its
- * owner. Only the owner removes it, or a waiting process once the owner is dead.
+ * owner. Only the owner removes it, or a waiting process once the owner is dead. A lock of a living
+ * process is never taken, however old it is.
  */
 export function withFileLock<T>(file: string, work: () => T): T {
   const lock = `${file}.lock`;
@@ -92,6 +93,12 @@ function readLock(lock: string): string | undefined {
   }
 }
 
+/** True when no process can still hold the lock that has this content. */
+function isAbandoned(file: string, owner: string): boolean {
+  const pid = /^(\d+)\b/.exec(owner)?.[1];
+  return pid === undefined ? isOld(file) : !isAlive(Number(pid));
+}
+
 function isOld(file: string): boolean {
   const since = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
   return since !== undefined && Date.now() - since > ABANDONED_MS;
@@ -99,14 +106,13 @@ function isOld(file: string): boolean {
 
 function removeAbandoned(lock: string): void {
   const owner = readLock(lock);
-  if (owner === undefined) return;
-  const pid = /^(\d+)\b/.exec(owner)?.[1];
-  if (!(pid !== undefined && !isAlive(Number(pid))) && !isOld(lock)) return;
+  if (owner === undefined || !isAbandoned(lock, owner)) return;
   // One process at a time, and only if the lock is still the one that was judged. Otherwise two
   // waiting processes could both see a dead owner, and the slower one would remove the new lock.
   const guard = `${lock}.recover`;
-  if (!createLock(guard, '')) {
-    if (isOld(guard)) fs.rmSync(guard, { force: true });
+  if (!createLock(guard, String(process.pid))) {
+    const other = readLock(guard);
+    if (other !== undefined && isAbandoned(guard, other)) fs.rmSync(guard, { force: true });
     return;
   }
   try {
@@ -121,10 +127,14 @@ const below = (root: string, target: string): boolean => {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 };
 
-/** The first link on the way from a trusted folder (which may be a link itself) to the target. */
+/**
+ * The first link on the way from a trusted folder to the target. The trusted folder and everything above
+ * it may be links. For a target elsewhere, such as ../team/specs, the way starts at the folder that both
+ * have in common, or at the root of its drive.
+ */
 export function firstLink(root: string, target: string): string | undefined {
-  // A target elsewhere was chosen by name, so only the target itself is checked.
-  const start = below(root, target) ? root : path.dirname(target);
+  let start = root;
+  while (!below(start, target)) start = path.dirname(start) === start ? path.parse(target).root : path.dirname(start);
   let current = start;
   for (const part of path.relative(start, target).split(path.sep).filter(Boolean)) {
     current = path.join(current, part);

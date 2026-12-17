@@ -19,7 +19,7 @@ The factory starts agents that read text from other people and write code on you
 | **A change after the review** | The commit is compared right before the merge. GitHub gets the expected commit too | People with push access can merge around the factory |
 | **An unclear answer** | An invalid, missing or contradicting verdict is never a pass | |
 | **Command injection** | Commands run as argument lists, without a shell | Your own check scripts run with your rights, on code that an agent wrote |
-| **Leaked credentials** | Tokens come from environment variables. Known token formats and the values of your secret variables are removed from command output and agent answers before they are saved or passed on. Trackers get a summary instead of raw errors | Agents inherit your environment and can read what you can read. A secret in an unknown format is not recognized |
+| **Leaked credentials** | Tokens come from environment variables. Known token formats, the values of your secret variables and the values of options such as `--password` are removed from command output and agent answers before they are saved or passed on. Trackers get a summary instead of raw errors | Agents inherit your environment and can read what you can read. A secret in an unknown format is not recognized |
 | **Endless loops and cost** | Hard limits for reviews, agent calls, time and plan usage | Plan usage is only as current as the number you recorded |
 
 **A worktree is not a sandbox.** It separates files. It does not separate processes, the network, databases or accounts. For tasks from people you do not trust, run the factory in a container or a virtual machine without production credentials.

@@ -96,6 +96,24 @@ describe('local specs', () => {
     }
   });
 
+  it('never follows a link on the way to specs outside of the project', async () => {
+    const outside = tempDir();
+    write(outside, { 'specs/inbox/private.md': '# Private notes', 'deep/specs/inbox/private.md': '# Private notes' });
+    for (const [linked, specs] of [['team', '../team/specs'], ['shared/team', '../shared/team/deep/specs'], ['team', 'absolute']] as const) {
+      const parent = tempDir();
+      const root = path.join(parent, 'project');
+      fs.mkdirSync(root);
+      fs.mkdirSync(path.dirname(path.join(parent, linked)), { recursive: true });
+      fs.symlinkSync(outside, path.join(parent, linked), 'junction');
+      const local = { path: specs === 'absolute' ? path.join(parent, 'team', 'specs') : specs };
+      const tracker = await createTracker(testContext({ cwd: root }), root, factoryConfig({ tracker: { provider: 'local', local } }));
+      await expect(tracker.listReady()).rejects.toThrow(/team is a link/);
+      await expect(tracker.get('private')).rejects.toThrow(/team is a link/);
+      await expect(tracker.claim('private')).rejects.toThrow(/team is a link/);
+      expect(exists(outside, 'specs', 'inbox', 'private.md')).toBe(true);
+    }
+  });
+
   it('works in a project that is reached through a link, or with specs that were put elsewhere by name', async () => {
     const real = tempDir();
     write(real, { 'specs/inbox/a.md': '# A' });
@@ -103,6 +121,9 @@ describe('local specs', () => {
     fs.symlinkSync(real, alias, 'junction');
     expect(await new LocalSpecsAdapter(path.join(alias, 'specs'), () => NOW, alias).listReady()).toHaveLength(1);
     expect(await new LocalSpecsAdapter(path.join(real, 'specs'), () => NOW, tempDir()).listReady()).toHaveLength(1);
+    // Both the project and the specs are behind the same link, which is trusted for the project already.
+    fs.mkdirSync(path.join(real, 'app'));
+    expect(await new LocalSpecsAdapter(path.join(alias, 'specs'), () => NOW, path.join(alias, 'app')).listReady()).toHaveLength(1);
   });
 
   it('never reads a linked file', async (test) => {

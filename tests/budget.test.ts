@@ -136,8 +136,23 @@ describe('plan usage', () => {
     owner.kill();
   });
 
-  it('recovers a lock at once when its owner is dead, and any lock after a long time', () => {
-    for (const { file, lock } of [locked(0, 999_999_999), locked(3_600_000, process.pid), locked(3_600_000, '')]) {
+  it('keeps the lock of a living process for any time, also the one that guards the recovery', () => {
+    const old = new Date(Date.now() - 86_400_000);
+    const alive = locked(86_400_000, process.ppid);
+    const guarded = locked(86_400_000, 999_999_999);
+    fs.writeFileSync(`${guarded.lock}.recover`, String(process.ppid));
+    fs.utimesSync(`${guarded.lock}.recover`, old, old);
+    for (const [{ file }, held] of [[alive, alive.lock], [guarded, `${guarded.lock}.recover`]] as const) {
+      const owner = spawn(process.execPath, ['-e', `setTimeout(() => require('fs').rmSync(${JSON.stringify(held)}), 600)`], { stdio: 'ignore' });
+      const started = Date.now();
+      withFileLock(file, () => undefined);
+      expect(Date.now() - started).toBeGreaterThan(400);
+      owner.kill();
+    }
+  });
+
+  it('recovers a lock at once when its owner is dead, and one without an owner after a long time', () => {
+    for (const { file, lock } of [locked(0, 999_999_999), locked(3_600_000, '')]) {
       const started = Date.now();
       withFileLock(file, () => undefined);
       expect(Date.now() - started).toBeLessThan(2000);

@@ -105,11 +105,11 @@ Keep the existing layout and permissions.
 
 The file moves from `inbox` to `active`, and then to `completed` or `blocked`. To try a blocked item again, move it back to `inbox`.
 
-Specs must be regular files in regular folders, from the project folder down. A link is an error, because it could send any file of your machine to an agent.
+Specs must be regular files in regular folders. For specs outside of the project, such as `../team/specs`, that includes every folder on the way from the one that both have in common. A link is an error, because it could send any file of your machine to an agent.
 
 If the text of an item changes before its first review, the work starts over with a new plan and a new branch. After a review, put a changed scope into a new item: the reviews belong to the old text. This is the same for every tracker.
 
-An item must be ready when it is claimed, also when you name it with `--item`. Only a blocked item can be resumed by name without the mark.
+An item must be ready when it is claimed, also when you name it with `--item`. Only a blocked item can be resumed by name without the mark, and only while its request is the same. A changed request needs the mark again.
 
 ### GitHub Issues
 
@@ -169,12 +169,12 @@ checks:
 
 - Commands are lists of arguments. No shell is involved, so `&&`, pipes and variables do not work. Put those into a script.
 - `setup` runs once in each new worktree. `required` runs on every candidate commit, before any review.
-- Agents, receipts and trackers see the name of a check, not its command. An agent looks the command up in `factory.yaml`, so commit that file and keep credentials in environment variables.
+- Agents, receipts and trackers see the name of a check, not its command. If a command has a credential in its arguments, its value is also taken out of the output, and no agent gets permission to run that command. An agent looks the command up in `factory.yaml`, so commit that file and keep credentials in environment variables.
 - After three failed builds in a row, the item is blocked.
 - Without any required check, every change needs a person.
 - If the base branch moved before a local merge, the checks run again on the combined result.
 
-For interface work, the visual reviewer must leave a complete set of captures of the exact commit: at least one readable PNG for each size in `visual.viewports`, as wide as the screen and at least as high. Without it, a `PASS` does not count and the item is blocked.
+For interface work, the visual reviewer must leave a complete set of captures of the exact commit: at least one complete, undamaged PNG for each size in `visual.viewports`, as wide as the screen and at least as high. Without it, a `PASS` does not count and the item is blocked.
 
 ## Risk and approval
 
@@ -237,4 +237,4 @@ budget:
 
 `init` adds `.factory/` to your `.gitignore`. It writes only inside the project. If `models.file` or the specs folder is elsewhere on purpose, add `--allow-external`.
 
-If the saved request or plan of an item in `.factory/artifacts/` is missing, the item is blocked before any agent starts. Mark it as ready again, and it starts over.
+If the saved request or plan of an item in `.factory/artifacts/` is missing, the item is blocked before any agent starts. Mark it as ready again, and it starts over. Items of earlier versions keep their plan and reviews as long as their request is unchanged.

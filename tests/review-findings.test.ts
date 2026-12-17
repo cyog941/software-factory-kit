@@ -106,6 +106,51 @@ describe('command arguments', () => {
     for (const file of [...files(path.join(setup.root, '.factory')), ...files(path.join(setup.root, 'specs'))]) expect(fs.readFileSync(file, 'latin1'), file).not.toContain(PASSWORD);
   });
 
+  it.each<[string, string[], string]>([
+    ['--password=12345', ['--password=12345'], '12345'],
+    ['-p=12345', ['-p=12345'], '12345'],
+    ['--token 9x7', ['--token', '9x7'], '9x7'],
+    ['a nested command line', ["tool --password='q w' --verbose"], 'q w'],
+    ['an address', ['https://me:12345@example.com'], '12345'],
+    ['a header', ['Authorization: Basic 12345'], '12345'],
+    ['a variable', ['DB_PASSWORD=12345'], '12345'],
+  ])('are cleaned from output that prints only the value (%s)', async (_what, options, value) => {
+    const print = "const v = process.argv.slice(1).join(' '); console.log('argv ' + v, 'value ' + (/12345|9x7|q w/.exec(v) ?? [])[0]);";
+    const check = (code: string): string[] => [process.execPath, '-e', code, '--', ...options];
+    const checks = { setup: [check('0')], required: { test: check(`${print} process.exit(require('fs').existsSync('ok.txt') ? 0 : 1)`), lint: ['node', '--version'] } };
+    const setup = line({ config: { checks } });
+    setup.harness.steps.builder = [builds({ 'a.txt': 'x\n' }), builds({ 'ok.txt': 'x\n' })];
+    expect((await setup.coordinator().run())[0]!.state).toBe('ready_for_approval');
+    const repair = setup.harness.calls.filter((c) => c.role === 'builder')[1]!;
+    expect(repair.prompt).toContain('value [redacted]');
+    expect(repair.allowedCommands).toEqual([['node', '--version']]);
+    const word = new RegExp(`(?<![\\w.])${value}(?!\\w)`);
+    for (const call of setup.harness.calls) expect(JSON.stringify([call.prompt, call.allowedCommands])).not.toMatch(word);
+    for (const file of [...files(path.join(setup.root, '.factory', 'artifacts')), path.join(setup.root, '.factory', 'state.json'), ...files(path.join(setup.root, 'specs'))]) {
+      expect(fs.readFileSync(file, 'latin1'), file).not.toMatch(word);
+    }
+  });
+
+  it('are cleaned from what an agent says, where plain words stay', async () => {
+    const setup = line({ config: { checks: { setup: [], required: { test: [process.execPath, '-e', '0', '--', '--password=12345', '--token=test'] } } } });
+    setup.harness.steps.architect = [() => ({ reply: '1. Log in with 12345 and run the test.' })];
+    setup.harness.steps.reviewer = [(r) => ({ output: { ...(verdict('PASS')(r).output as object), summary: 'The test uses 12345.' } })];
+    const [item] = await setup.coordinator().run();
+    expect(setup.harness.calls[1]!.prompt).toContain('1. Log in with [redacted] and run the test.');
+    expect(item!.reviews[0]!.summary).toBe('The test uses [redacted].');
+
+    const failing = line({ config: { checks: { required: { test: ['node', '-e', '0', '--', '--token=9x7'] } } } });
+    failing.harness.steps.builder = [() => ({ status: 'failed', error: 'refused 9x7' })];
+    expect((await failing.coordinator().run())[0]!.blockedReason).toContain('refused [redacted]');
+  });
+
+  it('are cleaned from the output of a failed setup command, also when another command prints them', async () => {
+    const setup = line({ config: { checks: { setup: [['node', '-e', '0', '--', '--password=12345'], [process.execPath, '-e', "console.error('login with ' + (12344 + 1) + ' refused'); process.exit(1)"]] } } });
+    const [item] = await setup.coordinator().run();
+    expect(item!.blockedReason).toContain('login with [redacted] refused');
+    expect(read(setup.root, '.factory', 'state.json')).not.toContain('with 12345');
+  });
+
   it('are not named when a setup command fails', async () => {
     const setup = line({ config: { checks: { setup: [['node', '--version'], ['no-such-tool', '--password', PASSWORD]] } } });
     const [item] = await setup.coordinator().run();
@@ -175,6 +220,55 @@ describe('an item that is named', () => {
     expect(item).toMatchObject({ state: 'ready_for_approval', claimed: true });
     expect(item!.resumed).toBeUndefined();
   });
+
+  /** Blocked, resumed by name, and interrupted at the claim. */
+  const interrupted = async (): Promise<Line> => {
+    const setup = line();
+    setup.harness.steps.builder = [() => ({ status: 'failed', error: 'x' })];
+    await setup.coordinator().run();
+    const claim = setup.tracker.claim.bind(setup.tracker);
+    setup.tracker.claim = async () => Promise.reject(new Error('offline'));
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow('offline');
+    setup.tracker.claim = claim;
+    lenient(setup);
+    return setup;
+  };
+
+  it('needs the ready mark again when the request changed after an interrupted resume', async () => {
+    const setup = await interrupted();
+    const calls = setup.harness.calls.length;
+    spec(setup.root, 'blocked', '# Add a thing\n\nChange the payment total.\n');
+    for (let i = 0; i < 2; i++) await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/not marked as ready/);
+    expect(setup.harness.calls).toHaveLength(calls);
+    expect(saved(setup)).toMatchObject({ claimed: false, title: 'Add a thing' });
+
+    // With the mark it starts over, and nothing is left of the earlier decision.
+    move(setup.root, 'blocked', 'inbox');
+    expect((await setup.coordinator(autonomy(0)).run({ item: 'a' }).catch((e: Error) => e.message))).toMatch(/level 0 only plans/);
+    const claim = setup.tracker.claim.bind(setup.tracker);
+    setup.tracker.claim = async () => Promise.reject(new Error('offline'));
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow('offline');
+    expect(saved(setup)).toMatchObject({ claimed: false, risk: 'red' });
+    expect(saved(setup).resumed).toBeUndefined();
+    setup.tracker.claim = claim;
+    move(setup.root, 'inbox', 'blocked');
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/not marked as ready/);
+    expect(setup.harness.calls).toHaveLength(calls);
+  });
+
+  it('is not claimed when the request changes between the resume and the claim', async () => {
+    const setup = await interrupted();
+    const calls = setup.harness.calls.length;
+    const get = setup.tracker.get.bind(setup.tracker);
+    setup.tracker.get = async (id) => {
+      const work = await get(id);
+      spec(setup.root, 'blocked', '# Add a thing\n\nChange the payment total.\n');
+      return work;
+    };
+    const [item] = await setup.coordinator().run({ item: 'a' });
+    expect(item).toMatchObject({ claimed: false, waiting: expect.stringContaining('request changed') as string });
+    expect(setup.harness.calls).toHaveLength(calls);
+  });
 });
 
 describe('an item whose saved files are missing', () => {
@@ -195,23 +289,51 @@ describe('an item whose saved files are missing', () => {
     expect(setup.harness.calls.slice(calls).map((c) => c.role)).toEqual(['architect', 'builder', 'reviewer']);
   });
 
-  it('stops without a saved digest of the request too, and says what to do when it was reviewed', async () => {
-    const setup = line();
-    setup.harness.steps.reviewer = [verdict('BLOCKED')];
-    await setup.coordinator().run();
+  /** Versions before the digest saved everything else. */
+  const forgetDigest = (setup: Line): void => {
     const { store } = setup.coordinator();
     const item = store.get('a')!;
     delete item.request;
     store.put(item);
-    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/Re-queue this item: put its text into a new item/);
+  };
+  const reviewedItem = async (): Promise<Line> => {
+    const setup = line();
+    setup.harness.steps.reviewer = [verdict('BLOCKED')];
+    await setup.coordinator().run();
+    forgetDigest(setup);
+    return setup;
+  };
+  const activeItem = async (): Promise<Line> => {
+    const setup = line();
+    setup.harness.steps.builder = [() => ({ status: 'needs_input', error: 'a question' })];
+    await setup.coordinator().run();
+    forgetDigest(setup);
+    return setup;
+  };
 
-    const active = line();
-    active.harness.steps.builder = [() => ({ status: 'needs_input', error: 'a question' })];
-    await active.coordinator().run();
-    const other = active.coordinator().store;
-    const claimed = other.get('a')!;
-    delete claimed.request;
-    other.put(claimed);
+  it.each(['by name', 'from the queue'])('keeps the plan and the reviews of an item from before the digest when its request is the same (%s)', async (how) => {
+    const setup = await reviewedItem();
+    if (how === 'from the queue') move(setup.root, 'blocked', 'inbox');
+    const [item] = await setup.coordinator().run(how === 'by name' ? { item: 'a' } : {});
+    expect(item).toMatchObject({ state: 'ready_for_approval', branch: 'factory/a', request: expect.stringMatching(/^[0-9a-f]{64}$/) as string });
+    expect(item!.reviews.map((r) => [r.kind, r.verdict])).toEqual([['full', 'BLOCKED'], ['followup', 'PASS']]);
+    expect(setup.harness.calls.filter((c) => c.role === 'architect')).toHaveLength(1);
+
+    const active = await activeItem();
+    expect((await active.coordinator().run())[0]).toMatchObject({ state: 'ready_for_approval', branch: 'factory/a' });
+    expect(active.harness.calls.filter((c) => c.role === 'architect')).toHaveLength(1);
+  });
+
+  it('stops an item from before the digest when its request changed or is gone, and says what to do when it was reviewed', async () => {
+    const changed = await reviewedItem();
+    spec(changed.root, 'blocked', '# Add a thing\n\nAnother scope.\n');
+    await expect(changed.coordinator().run({ item: 'a' })).rejects.toThrow(/Re-queue this item: put its text into a new item/);
+    const gone = await reviewedItem();
+    fs.rmSync(path.join(gone.root, '.factory', 'artifacts', 'a', 'spec.md'));
+    await expect(gone.coordinator().run({ item: 'a' })).rejects.toThrow(/Re-queue this item: put its text into a new item/);
+
+    const active = await activeItem();
+    spec(active.root, 'active', '# Add a thing\n\nAnother scope.\n');
     const calls = active.harness.calls.length;
     expect((await active.coordinator().run())[0]).toMatchObject({ state: 'blocked', blockedReason: expect.stringContaining('Re-queue this item') as string });
     expect(active.harness.calls).toHaveLength(calls);
@@ -406,13 +528,21 @@ describe('resuming with another request', () => {
     return setup;
   };
 
-  it.each(['inbox', 'blocked'])('starts over from the %s folder with a new class, plan and branch', async (folder) => {
+  it('needs the ready mark, because the decision to resume was about the old request', async () => {
+    const setup = await blockedBuild();
+    const before = saved(setup);
+    spec(setup.root, 'blocked', '# Add a login\n\nCheck the password.\n');
+    await expect(setup.coordinator().run({ item: 'a' })).rejects.toThrow(/not marked as ready/);
+    expect(saved(setup)).toEqual(before);
+  });
+
+  it.each([['in the queue', {}], ['by name', { item: 'a' }]])('starts over once it is marked as ready, with a new class, plan and branch (%s)', async (_how, options) => {
     const setup = await blockedBuild();
     const old = saved(setup);
-    if (folder === 'inbox') move(setup.root, 'blocked', 'inbox');
-    spec(setup.root, folder, '# Add a login\n\nCheck the password.\n');
+    move(setup.root, 'blocked', 'inbox');
+    spec(setup.root, 'inbox', '# Add a login\n\nCheck the password.\n');
     setup.harness.steps.builder = [builds({ 'ok.txt': 'x\n' })];
-    const [item] = await setup.coordinator().run(folder === 'inbox' ? {} : { item: 'a' });
+    const [item] = await setup.coordinator().run(options);
     expect(item).toMatchObject({ title: 'Add a login', risk: 'red', slot: 'high-stakes-coder', humanReview: true, state: 'ready_for_approval', branch: 'factory/a-2' });
     expect(setup.harness.calls.filter((c) => c.role === 'architect')).toHaveLength(2);
     // Nothing of the old candidate is in the new one, and nothing of it is lost.

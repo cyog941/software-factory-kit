@@ -355,8 +355,9 @@ Until then the visual review is BLOCKED (evidence missing), not passed.`,
     for (const viewport of options.viewports) await captureViewport(browser, viewport, flow, options, report, refused);
     report.status = report.failures.length === 0 ? 'captured' : 'failed';
   } finally {
-    await browser.close();
+    // First, because an open proxy keeps this command running when a later step fails.
     proxy?.close();
+    await browser.close().catch(() => undefined);
     save();
   }
 

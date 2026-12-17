@@ -7,7 +7,7 @@ import type { Context } from '../context.js';
 import type { DispatchRequest, DispatchResult, HarnessAdapter, Role } from '../harnesses/types.js';
 import type { TrackerAdapter, WorkItem } from '../trackers/types.js';
 import { FactoryError, messageOf } from '../util/errors.js';
-import { redact, redactAll } from '../util/redact.js';
+import { commandSecrets, redact, redactAll } from '../util/redact.js';
 import { describeAutonomy, mayBuild, mayMergeAlone, mayPublish, mayRunContinuously } from './autonomy.js';
 import { UsageLedger, clutterGateAvailable, handoffAdvice, nextReview, reviewsUsed } from './budget.js';
 import { runChecks } from './checks.js';
@@ -66,6 +66,8 @@ export class Coordinator {
   private readonly router: Router;
   private readonly git: Git;
   private readonly publisher: Publisher;
+  /** Credentials in the arguments of the configured commands. They must not appear in anything that is saved or sent. */
+  private readonly secrets: readonly string[];
 
   constructor(options: CoordinatorOptions) {
     this.ctx = options.ctx;
@@ -73,6 +75,8 @@ export class Coordinator {
     this.config = options.config;
     this.tracker = options.tracker;
     this.harness = options.harness;
+    const { setup, required } = options.config.checks;
+    this.secrets = [...setup, ...Object.values(required)].flatMap(commandSecrets);
     this.store = new Store(options.root);
     this.usage = new UsageLedger(this.store.paths.usage, options.config.budget, options.ctx.now);
     this.router = new Router({
@@ -193,7 +197,7 @@ export class Coordinator {
 
   private describe(work: WorkItem) {
     const { slot, risk, uiChange } = classifyRequest(work);
-    const request = createHash('sha256').update(JSON.stringify([work.title, work.body.trim(), slot, risk, uiChange])).digest('hex');
+    const request = digest(work);
     const { title, labels, priority, url } = work;
     return { title, labels, priority, slot, risk, uiChange, humanReview: risk === 'red', request, ...(url ? { url } : {}) };
   }
@@ -203,7 +207,21 @@ export class Coordinator {
   }
 
   private changed(item: FactoryItem, work: WorkItem): boolean {
-    return item.request !== this.describe(work).request;
+    return this.savedDigest(item) !== digest(work);
+  }
+
+  /** Items of earlier versions have no digest. It follows from the request that was saved with them. */
+  private savedDigest(item: FactoryItem): string | undefined {
+    if (item.request !== undefined) return item.request;
+    const body = this.store.readArtifact(item.id, 'spec.md');
+    return body === undefined ? undefined : digest({ title: item.title, labels: item.labels, body });
+  }
+
+  /** Only when the request is still the one that was saved. Its plan and reviews then stay valid. */
+  private restoreDigest(item: FactoryItem | undefined, work: WorkItem): void {
+    if (!item || item.request !== undefined || this.changed(item, work)) return;
+    item.request = digest(work);
+    this.store.put(item);
   }
 
   private adopt(work: WorkItem): FactoryItem {
@@ -219,6 +237,7 @@ export class Coordinator {
    */
   private async next(visited: Set<string>): Promise<FactoryItem | undefined> {
     const ready = new Map((await this.tracker.listReady()).map((w) => [w.id, w]));
+    for (const work of ready.values()) this.restoreDigest(this.store.get(work.id), work);
     const waits = (i: FactoryItem): boolean => {
       const work = ready.get(i.id);
       if (i.state === 'completed' || (!i.claimed && !work)) return true;
@@ -251,21 +270,25 @@ export class Coordinator {
 
   /**
    * Opens the item a person named. It must be marked as ready like any other, because the tracker is
-   * where work is released. Resuming a blocked item by name is the one exception: that is a decision too.
+   * where work is released. Resuming a blocked item by name is the one exception: that is a decision too,
+   * but only about the request that was blocked. Another request needs the mark again.
    */
   private async open(id: string): Promise<FactoryItem> {
     const known = this.store.get(id);
     if (known && known.state !== 'blocked' && (known.claimed || known.state === 'completed')) return known;
     const work = await this.tracker.get(id);
     if (!work) throw new FactoryError(`${this.tracker.name} has no item "${id}".`);
-    const resumes = known?.state === 'blocked';
-    if (!resumes && !known?.resumed && !(await this.isReady(work.id))) {
+    this.restoreDigest(known, work);
+    const resumes = known?.state === 'blocked' && !this.changed(known, work);
+    const resumed = known?.resumed !== undefined && known.resumed === digest(work);
+    if (known) this.assertMayContinue(known, work);
+    if (!resumes && !resumed && !(await this.isReady(work.id))) {
       throw new FactoryError(`Item ${work.id} is not marked as ready in ${this.tracker.name}, so it is not started. Mark it as ready first.`);
     }
     if (!known) return this.adopt(work);
     await this.refresh(known, work);
     if (resumes) {
-      known.resumed = true;
+      known.resumed = digest(work);
       this.store.put(known);
     }
     return known;
@@ -286,22 +309,25 @@ export class Coordinator {
     return item.request === undefined || missing('spec.md') || (item.planned === true && missing('plan.md'));
   }
 
-  /** Brings an unclaimed or blocked item in line with the request as it is now. */
-  private async refresh(item: FactoryItem, work: WorkItem): Promise<void> {
-    if (item.claimed && item.state !== 'blocked') return;
+  private assertMayContinue(item: FactoryItem, work: WorkItem): void {
     if (!mayBuild(this.level) && wasBuilt(item)) {
       throw new FactoryError(`Item ${item.id} was started at a higher level. Autonomy level 0 only plans, so its branch, worktree and files stay as they are.`);
     }
+    if (reviewsUsed(item) === 0 || !this.outdated(item, work)) return;
+    if (this.lost(item)) throw new FactoryError(`Item ${item.id}: ${requeueAdvice(item)}`);
+    throw new FactoryError(`Item ${item.id} was reviewed for another request than it has now. Put the new scope into a new item, or restore the old text.`);
+  }
+
+  /** Brings an unclaimed or blocked item in line with the request as it is now. */
+  private async refresh(item: FactoryItem, work: WorkItem): Promise<void> {
+    if (item.claimed && item.state !== 'blocked') return;
+    this.assertMayContinue(item, work);
     if (this.outdated(item, work)) await this.startOver(item, work);
     else if (item.state === 'blocked') this.resume(item, work);
   }
 
   /** Another request needs its own classification, plan and candidate. The old branch is kept. */
   private async startOver(item: FactoryItem, work: WorkItem): Promise<void> {
-    if (reviewsUsed(item) > 0) {
-      if (this.lost(item)) throw new FactoryError(`Item ${item.id}: ${requeueAdvice(item)}`);
-      throw new FactoryError(`Item ${item.id} was reviewed for another request than it has now. Put the new scope into a new item, or restore the old text.`);
-    }
     if (item.branch) this.say(`${item.id}: the request changed or its saved files are missing, so the work starts over. The earlier attempt stays on ${item.branch}.`);
     if (item.worktree && !this.harness.managesWorktrees) await this.git.removeWorktree(item.worktree);
     this.store.archiveArtifacts(item.id);
@@ -312,7 +338,7 @@ export class Coordinator {
     }
     for (const key of [
       'url', 'planned', 'branch', 'worktree', 'setupDone', 'baseSha', 'headSha', 'changedFiles', 'changedLines',
-      'checks', 'visual', 'thread', 'pendingRepairs', 'waiting',
+      'checks', 'visual', 'thread', 'pendingRepairs', 'waiting', 'resumed',
     ] as const) delete item[key];
     Object.assign(item, this.describe(work), { claimed: false, authorFamilies: [], builders: [], failedBuilds: 0 });
     this.store.writeArtifact(item.id, 'spec.md', `${work.body}\n`);
@@ -358,6 +384,10 @@ export class Coordinator {
         const active = !['ready_for_approval', 'completed', 'blocked'].includes(item.state);
         if (!mayBuild(this.level) && !['queued', 'planning', 'completed', 'blocked'].includes(item.state)) {
           this.wait(item, `paused in ${item.state}, because autonomy level ${this.level} only plans`);
+        }
+        if (active && item.request === undefined) {
+          const work = await this.tracker.get(item.id);
+          if (work) this.restoreDigest(item, work);
         }
         if (active && this.lost(item)) await this.block(item, requeueAdvice(item));
         switch (item.state) {
@@ -425,7 +455,7 @@ export class Coordinator {
     if (item.claimed) return;
     // The item may have been planned long ago. What counts is what the tracker says now.
     const ready = (await this.tracker.listReady()).find((w) => w.id === item.id);
-    const work = ready ?? (item.resumed ? await this.tracker.get(item.id) : undefined);
+    const work = ready ?? (item.resumed !== undefined && item.resumed === item.request ? await this.tracker.get(item.id) : undefined);
     if (!work) return this.wait(item, `${this.tracker.name} does not list this item as ready any more`);
     if (this.changed(item, work)) return this.wait(item, 'the request changed since it was planned. The next run plans it again');
     if (!(await this.tracker.claim(item.id))) return this.wait(item, `${this.tracker.name} says this item is no longer available`);
@@ -666,7 +696,7 @@ export class Coordinator {
       return this.block(item, `The ${role} changed the candidate. Judges must not edit, so its verdict does not count.`);
     }
     const parsed = parseVerdict(answer.output, answer.reply);
-    const verdict = parsed && redactAll(parsed, this.ctx.env);
+    const verdict = parsed && redactAll(parsed, this.ctx.env, this.distinctSecrets);
     if (!verdict) return this.block(item, `The ${role} did not return a valid verdict. An unclear answer is not an approval.`);
     if (!item.headSha.startsWith(verdict.reviewed_sha.toLowerCase())) {
       return this.block(item, `The ${role} judged ${verdict.reviewed_sha.slice(0, 12)}, not the candidate ${item.headSha.slice(0, 12)}.`);
@@ -800,7 +830,9 @@ export class Coordinator {
       model,
       repoRoot: this.root,
       // A command with a credential in it is not handed to another program, not even as a permission.
-      allowedCommands: Object.values(this.config.checks.required).filter((c) => this.clean(c.join(' ')) === c.join(' ')),
+      allowedCommands: Object.values(this.config.checks.required).filter(
+        (c) => commandSecrets(c).length === 0 && redact(c.join(' '), this.ctx.env, this.secrets) === c.join(' '),
+      ),
       resultFile: path.join(this.store.paths.artifacts(item.id), resultName),
       timeoutMs: this.config.harness.timeout_minutes * 60_000,
     });
@@ -816,13 +848,18 @@ export class Coordinator {
     this.usage.recordCall(model.plan, result.usage);
     if (result.status === 'completed') return result;
     giveBack();
-    const error = result.error === undefined ? undefined : this.clean(result.error);
+    const error = result.error === undefined ? undefined : redact(result.error, this.ctx.env, this.secrets);
     if (result.status === 'needs_input') return this.wait(item, error ?? `the ${role} is waiting for an answer`);
     return this.block(item, `The ${role} could not finish: ${error ?? 'unknown error'}`, `The ${role} could not finish. ${LOCAL_DETAILS}`);
   }
 
   private clean(text: string): string {
-    return redact(text, this.ctx.env);
+    return redact(text, this.ctx.env, this.distinctSecrets);
+  }
+
+  /** An answer is prose. A plain word such as "test" would tear holes into every plan that mentions tests. */
+  private get distinctSecrets(): string[] {
+    return this.secrets.filter((s) => s.length >= 8 || (s.length >= 5 && /[^a-z]/i.test(s)));
   }
 
   private addAuthor(item: FactoryItem, family: string): void {
@@ -845,7 +882,7 @@ export class Coordinator {
   }
 
   private check(cwd: string, commands = this.config.checks.required): Promise<CheckResult[]> {
-    return runChecks(this.ctx.exec, commands, cwd, this.config.checks.timeout_minutes * 60_000);
+    return runChecks(this.ctx.exec, commands, cwd, this.config.checks.timeout_minutes * 60_000, undefined, this.secrets);
   }
 
   private async baseRevision(): Promise<string> {
@@ -950,6 +987,12 @@ export class Coordinator {
     if (this.store.pendingSync.length > 0) this.store.setPendingSync(remaining);
     if (remaining.length > 0) this.say(`WARN ${remaining.length} update(s) to ${this.tracker.name} are still waiting.`);
   }
+}
+
+/** Identifies a request and its classification. Another digest means another scope. */
+function digest(work: Pick<WorkItem, 'title' | 'body' | 'labels'>): string {
+  const { slot, risk, uiChange } = classifyRequest(work);
+  return createHash('sha256').update(JSON.stringify([work.title, work.body.trim(), slot, risk, uiChange])).digest('hex');
 }
 
 /** Level 0 may revise its own plans, but nothing that a higher level has begun. */

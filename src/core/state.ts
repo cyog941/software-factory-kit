@@ -57,8 +57,11 @@ export interface FactoryItem {
   humanReview: boolean;
   uiChange: boolean;
   claimed: boolean;
-  /** A person resumed this blocked item by name, so it may be claimed without being marked as ready. */
-  resumed?: boolean;
+  /**
+   * Digest of the request that a person resumed by name after it was blocked. That request, and no other,
+   * may be claimed without being marked as ready.
+   */
+  resumed?: string;
 
   planned?: boolean;
   branch?: string;

@@ -26,20 +26,36 @@ export function tempDir(): string {
   return dir;
 }
 
-/** An empty black and white picture of this size, with zeros as checksums. */
-export function png(width: number, height: number): Buffer {
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    return Buffer.concat([length, Buffer.from(type), data, Buffer.alloc(4)]);
-  };
+/** The checksum of PNG, bit by bit as in its specification. */
+function checksum(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return ~crc >>> 0;
+}
+
+export function pngChunk(type: string, data: Buffer = Buffer.alloc(0)): Buffer {
+  const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from(type, 'latin1'), data, Buffer.alloc(4)]);
+  chunk.writeUInt32BE(data.length);
+  chunk.writeUInt32BE(checksum(chunk.subarray(4, -4)), data.length + 8);
+  return chunk;
+}
+
+export function pngHeader(width: number, height: number, ...format: number[]): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header.writeUInt8(1, 8);
-  const rows = Buffer.alloc((Math.ceil(width / 8) + 1) * height);
-  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+  header.set(format.length > 0 ? format : [1], 8);
+  return pngChunk('IHDR', header);
 }
+
+export const pngFile = (...chunks: Buffer[]): Buffer => Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), ...chunks]);
+
+/** An empty black and white picture of this size. */
+export const png = (width: number, height: number): Buffer =>
+  pngFile(pngHeader(width, height), pngChunk('IDAT', deflateSync(Buffer.alloc((Math.ceil(width / 8) + 1) * height))), pngChunk('IEND'));
 
 export function write(root: string, files: Record<string, string | Buffer>): void {
   for (const [file, content] of Object.entries(files)) {

@@ -235,26 +235,36 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seco
 
 /** Plays the flow in a fresh browser and returns the raw recording. */
 async function recordFlow(options, revision, report) {
-  let browser;
+  const proxy = options['allow-remote'] ? undefined : await startLocalProxy();
+  // Whatever happens from here on, nothing may stay open: an open proxy or browser keeps this command running.
+  const open = {};
+  try {
+    return await recordThrough(proxy, open, options, revision, report);
+  } finally {
+    proxy?.close();
+    await open.browser?.close().catch(() => undefined);
+    if (open.scratch) fs.rmSync(open.scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+async function recordThrough(proxy, open, options, revision, report) {
   let page;
   let context;
   // The proxy refuses other machines. A page from one is a failed step, not just a missing part.
   let left;
   const refused = new Set();
-  const proxy = options['allow-remote'] ? undefined : await startLocalProxy();
   // A folder of its own, because the output folder can hold files that are not ours to delete.
-  const scratch = fs.mkdtempSync(path.join(options.out, 'recording-'));
-  const discard = () => fs.rmSync(scratch, { recursive: true, force: true });
+  open.scratch = fs.mkdtempSync(path.join(options.out, 'recording-'));
   try {
     const playwright = await loadPlaywright();
-    browser = await playwright.chromium.launch({
+    open.browser = await playwright.chromium.launch({
       slowMo: 120,
       ...(options.channel ? { channel: options.channel } : {}),
       ...(proxy ? { proxy: { server: proxy.address } } : {}),
     });
-    context = await browser.newContext({
+    context = await open.browser.newContext({
       viewport: options.size,
-      recordVideo: { dir: scratch, size: options.size },
+      recordVideo: { dir: open.scratch, size: options.size },
       ...(options['storage-state'] ? { storageState: options['storage-state'] } : {}),
     });
     context.setDefaultTimeout(10_000);
@@ -262,9 +272,6 @@ async function recordFlow(options, revision, report) {
     if (proxy) watchRequests(context, refused, (host) => (left ??= host));
     page = await context.newPage();
   } catch (error) {
-    await browser?.close();
-    proxy?.close();
-    discard();
     throw new Stop(
       EXIT.unavailable,
       `${firstLine(error)}
@@ -307,9 +314,6 @@ or record the screen with any tool and convert that file with --input.`,
   await context.close();
   const raw = path.join(options.out, report.failure ? 'failed.webm' : 'walkthrough.webm');
   fs.renameSync(await video.path(), raw);
-  discard();
-  await browser.close();
-  proxy?.close();
   if (refused.size > 0) console.log(`WARN Not loaded, because only this machine is allowed: ${[...refused].join(', ')}`);
   return raw;
 }

@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 let proxy;
+let running;
 /** What a browser does with its proxy. Without one, the request would go out to that machine. */
 const viaProxy = (url) => new Promise((resolve, reject) => {
   const { hostname: host, port } = new URL(proxy.server);
@@ -28,7 +29,11 @@ const viaProxy = (url) => new Promise((resolve, reject) => {
 const isRemote = (url) => !['localhost', '127.0.0.1'].includes(new URL(url).hostname);
 const browser = {
   version: () => '1.0',
-  close: async () => {},
+  // Like a real browser, it keeps the command running until it is closed.
+  close: async () => {
+    clearInterval(running);
+    if (process.env.CLOSE_FAILS) throw new Error('the browser is gone');
+  },
   newContext: async ({ viewport, recordVideo }) => ({
     setDefaultTimeout() {},
     addInitScript: async () => {},
@@ -64,14 +69,14 @@ const browser = {
         close: async () => {},
         screenshot: async ({ path: file }) => fs.writeFileSync(file, 'png'),
         evaluate: async (fn) => (fn.name === 'measurePage' && viewport.width < 500 ? [['sideways-scroll', 'too wide']] : []),
-        video: () => ({ path: async () => video }),
+        video: () => ({ path: async () => { if (process.env.NO_VIDEO) throw new Error('no video was written'); return video; } }),
       };
       this.page?.(page);
       return page;
     },
   }),
 };
-export const chromium = { launch: async (options) => { proxy = options.proxy; if (process.env.NO_BROWSER) throw new Error('no browser binary'); return browser; } };
+export const chromium = { launch: async (options) => { proxy = options.proxy; if (process.env.NO_BROWSER) throw new Error('no browser binary'); running = setInterval(() => {}, 1000); return browser; } };
 `;
 const INSTALLED = {
   'node_modules/playwright/package.json': '{"name":"playwright","version":"1.0.0","type":"module","exports":"./index.js"}',
@@ -134,6 +139,10 @@ describe.each([
     const remote = args.map((a) => (a === URL ? 'https://app.example.com' : a));
     expect(run(script, root, remote)).toMatchObject({ code: 2, output: expect.stringContaining('--allow-remote') as string });
     expect(run(script, root, [...remote, '--allow-remote', '--ffmpeg=none'].filter((a) => script === RECORD || !a.startsWith('--ffmpeg'))).code).toBe(0);
+  });
+
+  it('ends when the browser cannot be closed', () => {
+    expect(run(script, project(), [...args, ...(script === RECORD ? ['--ffmpeg=none'] : [])], { CLOSE_FAILS: '1' }).code).toBe(0);
   });
 
   it('explains what to do without Playwright or its browser', () => {
@@ -326,6 +335,29 @@ describe('record.mjs', () => {
     expect(exists(root, '.factory/video/walkthrough.mp4')).toBe(false);
     expect(exists(root, '.factory/video/failed.webm')).toBe(true);
     expect(manifest(root)).toMatchObject({ status: 'failed', video: null, failure: { step: 'Save it' } });
+  });
+
+  it('ends, with nothing left open, when the video was not written', () => {
+    const root = project();
+    const { code, output } = run(RECORD, root, args, { NO_VIDEO: '1' });
+    expect(output).toContain('no video was written');
+    expect(code).toBe(1);
+    expect(fs.readdirSync(path.join(root, '.factory/video')).filter((f) => f.startsWith('recording-'))).toEqual([]);
+  });
+
+  it('ends when it cannot create its working folder', () => {
+    const root = project();
+    write(root, {
+      '.factory/full.mjs': `import fs from 'node:fs';
+const make = fs.mkdtempSync;
+fs.mkdtempSync = (prefix, ...rest) => {
+  if (prefix.includes('recording-')) throw new Error('the disk is full');
+  return make(prefix, ...rest);
+};`,
+    });
+    const { code, output } = run(RECORD, root, args, { NODE_OPTIONS: `--import=${pathToFileURL(path.join(root, '.factory/full.mjs')).href}` });
+    expect(output).toContain('the disk is full');
+    expect(code).toBe(1);
   });
 
   it('removes the scenes of an earlier run', () => {
