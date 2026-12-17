@@ -66,7 +66,7 @@ const PRIVATE_PATTERNS: [string, RegExp][] = [
   ['a personal Windows path', /\b[a-z]:[\\/]+users[\\/]/i],
   ['a personal macOS path', /\/users\/(?!you\b)[a-z]/i],
   ['an internal ticket id or product name', /\bM[A]X(-\d+)?\b/],
-  ['a secret', /\b(sk-[\w-]{16,}|gh[opsu]_\w{20,}|github_pat_\w+|lin_api_\w+|xox[abp]-\S+|AKIA[A-Z0-9]{12,}|eyJ[\w-]{20,}\.)/],
+  ['a secret', /\b(sk-[\w-]{16,}|gh[opsu]_\w{20,}|github_pat_\w+|lin_a[p]i_\w+|xox[abp]-\S+|AKIA[A-Z0-9]{12,}|eyJ[\w-]{20,}\.)/],
 ];
 
 describe('every bundled skill', () => {
