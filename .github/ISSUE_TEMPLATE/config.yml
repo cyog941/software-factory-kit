@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/cyog941/software-factory-kit/security/advisories/new
+    about: Please report security problems privately, not in an issue.
+  - name: Read the FAQ
+    url: https://github.com/cyog941/software-factory-kit#faq
+    about: API keys, subscriptions, what it may do alone, and how to remove it.

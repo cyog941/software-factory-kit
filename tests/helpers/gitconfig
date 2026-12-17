@@ -1,0 +1,8 @@
+[user]
+	name = Test
+	email = test@example.invalid
+[core]
+	autocrlf = false
+	longpaths = true
+[commit]
+	gpgsign = false

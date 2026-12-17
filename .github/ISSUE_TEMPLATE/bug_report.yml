@@ -1,0 +1,61 @@
+name: Bug or compatibility problem
+description: Something does not work, or an agent or tracker behaves differently than expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove tokens, private addresses and customer data before you paste anything.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you run, what did you expect, and what did you get instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to see it, ideally in an empty project.
+      placeholder: |
+        1. sfactory init --yes
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The output of the command that failed.
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of "sfactory doctor"
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      multiple: true
+      options: [Claude Code, Codex, Antigravity, T3 Code, DeepSeek Harness, Cursor, Another agent, Does not matter]
+    validations:
+      required: true
+  - type: dropdown
+    id: tracker
+    attributes:
+      label: Where work comes from
+      options: [Local specs, GitHub Issues, Linear, Jira Cloud, Does not matter]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Software Factory (sfactory --version), operating system, and the version of the agent.
+      placeholder: 1.0.0, Ubuntu 24.04, agent 2.3.4
+    validations:
+      required: true

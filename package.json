@@ -1,8 +1,74 @@
 {
   "name": "@cyog941/software-factory",
-  "version": "0.0.0",
-  "description": "An open-source software factory for AI coding agents.",
+  "version": "1.0.0",
+  "description": "An open-source software factory for AI coding agents: plan, build, get an independent NO, fix, approve, ship and learn.",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" }
+  "author": "cyog941 and Software Factory Kit contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cyog941/software-factory-kit.git"
+  },
+  "homepage": "https://github.com/cyog941/software-factory-kit#readme",
+  "bugs": {
+    "url": "https://github.com/cyog941/software-factory-kit/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "coding-agents",
+    "software-factory",
+    "agent-skills",
+    "code-review",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "cursor",
+    "t3-code",
+    "orchestration",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "sfactory": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "presets",
+    "templates"
+  ],
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepack": "npm run build",
+    "assets": "node scripts/render-assets.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "commander": "^14.0.3",
+    "cross-spawn": "^7.1.2",
+    "picocolors": "^1.1.1",
+    "prompts": "^2.4.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^20.19.43",
+    "@types/prompts": "^2.4.9",
+    "eslint": "^9.39.5",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.1.12"
+  }
 }
