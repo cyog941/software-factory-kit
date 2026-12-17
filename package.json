@@ -1,0 +1,8 @@
+{
+  "name": "@cyog941/software-factory",
+  "version": "0.0.0",
+  "description": "An open-source software factory for AI coding agents.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" }
+}
