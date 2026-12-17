@@ -1,0 +1,29 @@
+import type { Exec } from '../util/exec.js';
+import { failureText } from '../util/exec.js';
+import type { CheckResult } from './state.js';
+
+const OUTPUT_LIMIT = 4000;
+
+/** Runs every command, even after a failure, so one repair batch can cover all problems. */
+export async function runChecks(
+  exec: Exec,
+  commands: Record<string, string[]>,
+  cwd: string,
+  timeoutMs: number,
+  env?: NodeJS.ProcessEnv,
+): Promise<CheckResult[]> {
+  const results: CheckResult[] = [];
+  for (const [name, command] of Object.entries(commands)) {
+    const started = Date.now();
+    const result = await exec(command[0]!, command.slice(1), { cwd, timeoutMs, ...(env ? { env } : {}) });
+    const passed = result.code === 0;
+    results.push({
+      name,
+      command,
+      passed,
+      durationMs: Date.now() - started,
+      ...(passed ? {} : { output: `${result.stdout}\n${result.stderr}`.trim().slice(-OUTPUT_LIMIT) || failureText(result) }),
+    });
+  }
+  return results;
+}

@@ -1,0 +1,5 @@
+# Points at the recommended dated preset. "sfactory init" copies that file into your project as
+# models.yaml, where it stays pinned: a newer preset never changes an existing installation.
+version: 1
+preset: 2026-12
+file: 2026-12.yaml

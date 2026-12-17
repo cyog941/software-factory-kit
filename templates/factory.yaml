@@ -1,0 +1,70 @@
+# Software Factory configuration. Check it any time with: sfactory doctor
+version: 1
+
+project:
+  name: {{name}}
+  base_branch: {{baseBranch}}
+  stack: {{stack}}
+
+# Where work comes from: local (specs/ folder), github, linear or jira.
+tracker:
+  provider: {{tracker}}
+  # 0 processes the queue and exits. Above 0, autonomy levels 3 and 4 keep polling.
+  poll_seconds: 0
+{{trackerOptions}}
+# How agents are started.
+#   t3          through the T3 Code app
+#   standalone  each agent's own command line
+#   skill-only  the factory prints each prompt and you run it in any agent
+harness:
+  mode: {{harnessMode}}
+  enabled: {{harnesses}}
+  timeout_minutes: 45
+
+# models.yaml maps capability slots to models. tier: bootstrap, pro or full.
+models:
+  file: models.yaml
+  tier: {{tier}}
+
+# 0 observe     plan only, change nothing
+# 1 guided      build and review locally; you approve every merge
+# 2 assisted    also open pull requests; you approve every merge
+# 3 autonomous  also merge low-risk changes that passed every gate
+# 4 managed     also merge ordinary changes; sensitive work always needs you
+autonomy:
+  level: {{autonomy}}
+
+budget:
+  # Plans at or above this share of their allowance receive no new work. 0.80 is the maximum.
+  plan_usage_threshold: 0.80
+  # Hard stop for one item, counting every agent call.
+  max_model_calls: 12
+  # Allowance windows. Add reset_anchor (any reset date) for accurate daily pacing.
+  plans:
+    claude: { window_days: 7 }
+    codex: { window_days: 7 }
+    antigravity: { window_days: 7 }
+    deepseek: { window_days: 30 }
+
+# One full review plus this many follow-ups (2 is the maximum).
+review:
+  followup_reviews: 2
+
+# Long agent conversations lose quality. Warn, then move to a fresh thread.
+handoff:
+  warn_after_turns: 6
+  force_after_turns: 8
+
+# Commands are argument arrays and run without a shell, in the item's own worktree.
+checks:
+  setup: {{setup}}
+  required: {{checks}}
+  timeout_minutes: 15
+
+# auto applies the visual gate to user interface work only.
+visual:
+  enabled: auto
+  video: major
+
+learning:
+  max_proposals: 3
