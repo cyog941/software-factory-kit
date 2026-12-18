@@ -147,6 +147,8 @@ Set `JIRA_BASE_URL` (an `https` address), `JIRA_EMAIL` and `JIRA_API_TOKEN`. The
 
 ## How agents are started
 
+See [T3 Code](t3-code.md) for the local command line and the MCP server for outside agents.
+
 | Mode | What happens | Choose it when |
 |---|---|---|
 | `t3` | Agents run as threads in the T3 Code app, through its `t3` command | You want to watch and continue the conversations |

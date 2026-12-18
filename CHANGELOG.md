@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 Changes to the command, the skills and the model preset are listed separately, because they affect you in different ways. A new preset never changes a project that is already set up.
 
+## [Unreleased]
+
+### Documentation
+
+- Added a [Grok Bot quick start](docs/grok-bot.md) and a [seven-bot team pack](templates/grok-bot/) with a setup prompt.
+- Documented the [T3 Code command line and MCP server](docs/t3-code.md).
+
 ## [1.0.0] - 2026-12-17
 
 The first release.

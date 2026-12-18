@@ -12,6 +12,7 @@
 **Your agents build it. Another agent checks it. You control what ships.**
 
 [Quick start](#60-second-quick-start) ·
+[Use it with Grok Bot](#use-it-with-grok-bot) ·
 [How it works](#how-it-works) ·
 [See the AI say no](#see-the-ai-say-no) ·
 [Models and budgets](#budget-tiers) ·
@@ -54,7 +55,7 @@ Everything below uses the short command `sfactory`. Get it with `npm install --g
 
 ### Let your agent install it
 
-Paste this into Claude Code, Codex, Cursor or any other coding agent, inside your project:
+Paste this into Grok Bot, Claude Code, Codex, Cursor or any other agent with access to your project:
 
 ```text
 Set up Software Factory in this repository: https://github.com/cyog941/software-factory-kit
@@ -95,6 +96,12 @@ sfactory run --once        # take one item through the line
 ```
 
 Work is a Markdown file in `specs/inbox/`. `init` leaves an example there, marked as a draft. Or mark an issue in your tracker with the label `factory:ready`.
+
+## Use it with Grok Bot
+
+Run the same factory with a team of manager bots. The lead coordinates the work. The team hands coding, independent review and testing to coding agents, for example through T3 Code.
+
+Follow the [Grok Bot guide](docs/grok-bot.md) or start with the [team pack](templates/grok-bot/).
 
 ## How it works
 
@@ -308,6 +315,8 @@ This is a real report about the demo above. One rejected change is an anecdote, 
 ## Compatibility
 
 Every agent works with every source of work.
+
+Manager apps such as [Grok Bot](docs/grok-bot.md) can use the skills, the factory command or T3 Code through its command line or MCP server.
 
 | | Local specs | GitHub Issues | Linear | Jira Cloud |
 |---|:---:|:---:|:---:|:---:|
