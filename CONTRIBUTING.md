@@ -85,9 +85,10 @@ A driver must not switch off the agent's own permission checks. Reviewers run re
 
 ## Pull requests
 
-- One topic for each pull request, ideally under 400 changed lines.
+- One topic for each pull request, ideally under 400 changed lines. From 401 to 800, say why it is not split.
 - A bug fix comes with a test that fails without it.
-- Say what you ran and what you did not check. If an agent wrote the change, say so, and read it before you send it.
+- Say what you ran and what you did not check, and read every line before you send it.
+- Keep the description to what changed, why, and the evidence. Do not add model names, effort levels, agent signatures, thread ids or review reports as comments.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), for example `fix: keep the plan after a resume`.
 - Add user-visible changes to `CHANGELOG.md`.
 - Use invented names and data in tests, examples and screenshots.

@@ -1,6 +1,7 @@
 import type { Finding } from './verdict.js';
 
 export const OVERSIZED_LINES = 400;
+export const APPROVAL_LINES = 800;
 
 const STRAY_FILE = /(^|\/)(\.DS_Store|Thumbs\.db|npm-debug\.log|\.env(\.(?!example|sample|template)[\w.-]+)?)$|\.(orig|rej|tmp|bak|swp|log)$|(^|\/)node_modules\//;
 const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.\w+$/;
@@ -48,6 +49,7 @@ export function scanClutter(diff: string, files: string[], changedLines: number)
     line++;
   }
   if (todos > 0) notes.push(`${todos} new TODO or FIXME comment${todos === 1 ? '' : 's'}`);
-  if (changedLines > OVERSIZED_LINES) notes.push(`${changedLines} changed lines (over ${OVERSIZED_LINES} is hard to review)`);
+  if (changedLines > APPROVAL_LINES) notes.push(`${changedLines} changed lines (over ${APPROVAL_LINES} needs approval to stay one change, unless it is all tests)`);
+  else if (changedLines > OVERSIZED_LINES) notes.push(`${changedLines} changed lines (over ${OVERSIZED_LINES}: say why it is not split)`);
   return { findings, notes };
 }

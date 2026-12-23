@@ -122,6 +122,10 @@ describe('autonomy', () => {
     expect(item).toMatchObject({ state: 'ready_for_approval', pr: { number: 5 } });
     expect(pr.calls[0]).toEqual(['push', 'origin', `${item!.headSha}:refs/heads/factory/a`]);
     expect(pr.calls.filter((a) => a[1] === 'create')).toHaveLength(1);
+    expect(pr.body).toContain('## What changes, and why');
+    expect(pr.body).toContain('## Evidence');
+    expect(pr.body).not.toContain('Written by');
+    expect(pr.body).not.toContain('Receipt: ');
     expect(pr.calls.filter((a) => a[1] === 'merge')).toHaveLength(0);
     Object.assign(pr, { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } });
     await coordinator().run();

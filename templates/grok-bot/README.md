@@ -16,13 +16,19 @@ Seven manager bots share the [factory roles](../../skills/software-factory/refer
 
 The lead assigns the Architect and Reviewer roles to coding agents as needed. The code reviewer must come from a model family that wrote none of the change.
 
+## Keep it moving
+
+The team runs independent items in parallel within work-in-progress caps, keeps builders busy while ready work exists, lets clean pull requests pass a conflicted one in the merge queue, and counts verified outcomes each week instead of pull requests. See [running the factory continuously](../../skills/software-factory/references/operations.md).
+
 ## Deploy the team
 
 Paste the text in [SETUP-PROMPT.md](SETUP-PROMPT.md) into one Grok Bot chat. Follow the [setup guide](../../docs/grok-bot.md) to check the first item. At level 1 the owner approves and merges every change.
 
 ## How the bots talk
 
-Keep the request, commit, evidence and decisions on the pull request or tracker item. For local work, keep them with the spec. Message another bot only when it must act. Include the record, the action and any blocker. Skip FYI messages.
+Keep the request, commit, evidence and decisions with the tracker item or local spec. A pull request carries only a short plain-English description and its verification evidence: no model names, effort levels, bot signatures, thread ids or review comment walls. See the [pull request rules](../../skills/software-factory/references/pull-requests.md).
+
+Message another bot only when it must act. Include the record, the action and any blocker. No acknowledgements, no "done" notices and no FYI messages.
 
 ## One-Click Grok Bot Templates
 

@@ -17,7 +17,7 @@ import { captureProblem } from './evidence.js';
 import { Git } from './git.js';
 import { buildPrompt, handoffNote, planPrompt, repairPrompt, reviewPrompt, visualPrompt } from './prompts.js';
 import { Publisher } from './publish.js';
-import { renderReceipt } from './receipt.js';
+import { renderPullRequestBody, renderReceipt } from './receipt.js';
 import { Router, availableProviders, describeModel, describeSkipped, type ResolvedModel } from './routing.js';
 import { createItem, evidenceMatches, transition, type CheckResult, type FactoryItem, type ItemState } from './state.js';
 import { Store, safeName, type PendingSync } from './store.js';
@@ -727,7 +727,7 @@ export class Coordinator {
     this.say(`  Receipt: ${receipt}`);
     if (mayPublish(this.level) && (await this.publisher.hasRemote())) {
       try {
-        item.pr = await this.publisher.publish(item, this.config.project.base_branch, renderReceipt(item));
+        item.pr = await this.publisher.publish(item, this.config.project.base_branch, renderPullRequestBody(item, this.outcome(item)));
         this.say(`  Pull request: ${item.pr.url}`);
       } catch (error) {
         return this.wait(item, messageOf(error));
@@ -901,6 +901,17 @@ export class Coordinator {
 
   private spec(item: FactoryItem): string {
     return this.store.readArtifact(item.id, 'spec.md') ?? '';
+  }
+
+  /** The Outcome section of the saved spec, if it has one. */
+  private outcome(item: FactoryItem): string | undefined {
+    const lines = this.spec(item).split(/\r?\n/);
+    const start = lines.findIndex((l) => /^##\s+outcome\s*$/i.test(l));
+    if (start < 0) return undefined;
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((l) => /^##\s/.test(l));
+    const text = (end < 0 ? rest : rest.slice(0, end)).join('\n').trim();
+    return text ? text.slice(0, 600) : undefined;
   }
 
   private handoff(item: FactoryItem): Record<string, unknown> {

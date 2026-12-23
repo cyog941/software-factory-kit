@@ -69,6 +69,8 @@ export interface FakePr {
   /** Exit code and message of "gh pr checks". */
   checks: { code: number; stderr: string };
   calls: string[][];
+  /** Body sent to "gh pr create". */
+  body?: string;
 }
 
 /** A GitHub with one pull request. Pushing moves its head, as the real one does. */
@@ -83,7 +85,10 @@ export function fakePr(overrides: Partial<FakePr> = {}): { pr: FakePr; exec: (ct
     }
     if (command !== 'gh') return real(command, args, options);
     pr.calls.push([...args]);
-    if (args[1] === 'create') return ok('https://github.com/o/r/pull/5\n');
+    if (args[1] === 'create') {
+      pr.body = options?.input;
+      return ok('https://github.com/o/r/pull/5\n');
+    }
     if (args[1] === 'checks') return { ...ok(), ...pr.checks };
     if (args[1] === 'merge') Object.assign(pr, { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } });
     const { state, headRefOid, baseRefName, mergeCommit } = pr;

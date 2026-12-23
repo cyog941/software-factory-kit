@@ -53,6 +53,12 @@ A lesson from a single case is an anecdote. Record it and wait for the second on
 | Deployment rework rate | What share of deployments was unplanned repair? |
 | First-pass review rate | What share passed the first independent review? |
 | Cost per completed item | How many agent calls, and how much of the allowance? |
+| Verified user outcomes | How many changes were independently verified to work for users? |
+| Substantive deliverables | How many tracker deliverables were finished, a parent counted once? |
+| Commitments completed | What share of the week's commitments was finished? |
+| Start to verified | What is the median time from starting an item to verifying it? |
+
+Judge the week by verified outcomes, not by the number of merged pull requests. A pull request count rewards splitting work. Set a hard weekly floor for outcomes, deliverables, commitments and zero known critical bugs shipped, and keep the ceiling open.
 
 The first five follow [DORA](https://dora.dev/guides/dora-metrics/). Three habits keep them honest:
 

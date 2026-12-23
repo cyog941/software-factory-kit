@@ -149,7 +149,7 @@ This only works for a person at a terminal. Agents and scripts cannot approve. I
 
 ### Act 4: Ship & Learn
 
-The merge is always a merge commit, so one `git revert` undoes it, and the receipt contains the exact command. Once a week, `sfactory retro` shows what broke, what reviewers keep finding and what could be removed.
+The merge is always a merge commit, so one `git revert` undoes it, and the receipt contains the exact command. The pull request itself stays short: what changed, why, and the evidence for that commit. Model names, signatures and review histories stay out of it and in the local receipt. Once a week, `sfactory retro` shows what broke, what reviewers keep finding and what could be removed.
 
 ## See the AI say no
 

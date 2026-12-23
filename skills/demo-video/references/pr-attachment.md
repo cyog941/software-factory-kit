@@ -12,9 +12,9 @@ Attach the file. Do not commit it, because videos stay in the history forever.
 
 The recorder aims for 10 MB. For a larger file, shorten the flow, or set `--max-mb` to what your plan allows.
 
-## Comment
+## Where it goes
 
-Save this as `comment.md`. The video line stands alone in its paragraph.
+Put the video in the Evidence section of the pull request description. Use a separate comment only when the description cannot be edited. Save this as `evidence.md`. The video line stands alone in its paragraph.
 
 ```markdown
 ### Walkthrough of `<short sha>`
@@ -34,7 +34,7 @@ Newer versions can upload media. Check first:
 
 ```bash
 gh pr comment --help | grep -- --attach
-gh pr comment <number> --body-file comment.md --attach walkthrough.mp4
+gh pr comment <number> --body-file evidence.md --attach walkthrough.mp4
 ```
 
 Run it in the folder with the video, so that the path in the comment matches. You need write access to the repository.
@@ -47,4 +47,4 @@ Keep the files in the evidence folder and write in the pull request where they a
 
 ## Afterwards
 
-Open the pull request, play the video once and compare the commit in the comment with the head of the pull request. If the head moved, the video is out of date.
+Open the pull request, play the video once and compare the commit next to the video with the head of the pull request. If the head moved, the video is out of date.

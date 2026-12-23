@@ -149,7 +149,7 @@ describe('clutter gate', () => {
   it('stays quiet about normal code and only notes the rest', () => {
     const report = scanClutter(diff('src/a.ts', 'queue.only(1)', '// TODO: later'), ['src/a.ts', '.env.example'], 500);
     expect(report.findings).toEqual([]);
-    expect(report.notes).toEqual(['1 new TODO or FIXME comment', '500 changed lines (over 400 is hard to review)']);
+    expect(report.notes).toEqual(['1 new TODO or FIXME comment', '500 changed lines (over 400: say why it is not split)']);
   });
 });
 

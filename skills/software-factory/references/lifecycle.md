@@ -32,7 +32,8 @@ A missing verdict, an unreadable verdict or a verdict about another commit count
 ## Limits
 
 - One full review, then at most two follow-ups that check the repairs. All findings go back in one batch.
-- One cleanup pass per item. Cleanup reports clutter and does not redesign.
+- One cleanup pass per item. Cleanup reports clutter and does not redesign. Small green changes can skip it.
+- Review depth follows the risk lane. See [running the factory continuously](operations.md#risk-decides-the-review).
 - Three failed builds block the item.
 - Move a long conversation to a fresh thread between turns six and eight. Hand over the request, the plan, the branch, the commit, the open findings and the evidence.
 - A material change of scope is a new item with its own review.
@@ -52,7 +53,7 @@ Receipts in `.factory/receipts/` explain every finished or blocked item. Read th
 
 Use this when the command is not available. It is the same line with the same gates.
 
-1. **Queue.** Pick one spec from `specs/inbox/` and move it to `specs/active/`. Work on one item at a time until that is boring.
+1. **Queue.** Pick one spec from `specs/inbox/` and move it to `specs/active/`. Learn the line on one item at a time. Once it is routine, run independent items in parallel within the work-in-progress caps in [operations](operations.md#work-in-progress).
 2. **Question.** Use the `dessa-software` quick gate. Search the code and open pull requests: the outcome may already exist.
 3. **Isolate.** Start from the current base branch in a separate worktree:
    ```bash
@@ -67,6 +68,8 @@ Use this when the command is not available. It is the same line with the same ga
 8. **Look.** For visible changes, use `visual-review`. For larger ones, add `demo-video`.
 9. **Approve and merge.** Follow the release gate in the `ship` skill.
 10. **Record.** Move the spec to `specs/completed/` or `specs/blocked/`, write the receipt, remove the worktree after checking that nothing in it is unsaved.
+
+The receipt stays with the spec and in `.factory/`. A pull request gets the short description from [pull requests](pull-requests.md).
 
 ### Review prompt
 
@@ -88,7 +91,7 @@ Answer: PASS, REVISE or BLOCKED, the commit you reviewed, and for each finding t
 - Result: completed | blocked (reason)
 - Commit: <sha>, merged as <sha>
 - Checks: <command>: passed
-- Review: <verdict> by <model family>, built by <model family>
+- Review: <verdict>, independent
 - Seen: <captures or video, commit>
 - Not verified: <be specific>
 - Undo: git revert -m 1 <merge>

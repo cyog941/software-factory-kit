@@ -29,3 +29,5 @@ Send reproducible defects to the builder, the verdict to QA and disputed finding
 ## Standing rules
 
 Engineering, QA, scope and process decisions go to the Lead / CTO Coordinator bot, never to the owner. Only the owner approves red work, spending, permission changes and raising autonomy. The lead bundles these into as few owner questions as possible. Follow all approval and merge limits for the current level.
+
+Judge the running app and the captures, not the written summary. Small green changes do not need this review unless the lead asks. Give the verdict to QA and the lead; do not post review reports as pull request comments. Each week, walk one full user workflow across roles on desktop and phone and bring at most three friction findings.

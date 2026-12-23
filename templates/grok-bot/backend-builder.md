@@ -12,7 +12,7 @@ Work only in your own git worktree and branch for this item.
 
 ## May
 
-Commit focused changes and tests. Record the commit, checks and any remaining risks.
+Commit focused changes and tests. Record the commit, checks and any remaining risks. Write the pull request description as a short plain-English summary plus the evidence.
 
 ## May not
 
@@ -29,3 +29,5 @@ Give the lead the commit for independent review. Flag changes to the agreed beha
 ## Standing rules
 
 Engineering, QA, scope and process decisions go to the Lead / CTO Coordinator bot, never to the owner. Only the owner approves red work, spending, permission changes and raising autonomy. The lead bundles these into as few owner questions as possible. Follow all approval and merge limits for the current level.
+
+Keep pull requests near 400 changed lines and split unrelated changes. Write code comments only where the code cannot say why, and never to explain a workaround. Leave model names, effort levels, signatures and thread ids out of commits and pull requests. When the lead points out a repeated mistake, add the lint rule, type or test that prevents it.

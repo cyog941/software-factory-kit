@@ -57,6 +57,8 @@ Match the evidence to the risk:
 
 Ideas you find on the way become separate proposals, not extra code.
 
+Write code comments only where the code cannot say why, and never to explain a workaround. Keep the pull request description to what changed, why, and the evidence. Leave out model names, effort levels, signatures, thread ids and comment walls. See [pull requests](../software-factory/references/pull-requests.md).
+
 ## 5. Review within limits
 
 1. Clean up first: no debug output, dead code, stray files or unrelated edits.
