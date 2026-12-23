@@ -69,6 +69,8 @@ Never raise the level, a budget or a review limit yourself. A person approves wi
 6. Evidence must match the exact commit. A new commit needs new evidence.
 7. Greater risk needs greater approval.
 
+Keep pull requests short and free of model names, signatures and comment walls, and turn repeated mistakes into checks. See [pull requests](references/pull-requests.md). For parallel work, work-in-progress caps, the merge queue and weekly measures, see [running the factory continuously](references/operations.md).
+
 ## Which skill, when
 
 | Moment | Skill |

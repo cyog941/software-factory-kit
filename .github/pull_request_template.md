@@ -16,5 +16,3 @@
 - [ ] It does not weaken a limit, an approval or the rule that a builder cannot review its own work. If it does, I explain why above
 - [ ] It contains no secrets, private names or real data
 - [ ] Reverting this pull request is enough to undo it. If not, I explain how above
-
-**Written by:** <!-- A person, or an agent with a person who read every line. -->

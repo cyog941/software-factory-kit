@@ -56,7 +56,7 @@ Watch it once, without sound, at normal speed.
 
 ## 5. Attach it
 
-Put the video, the transcript and the commit into the pull request. [Attach it to a pull request](references/pr-attachment.md) has the commands, the size limits and a comment template. Uploading publishes it: do it only when you may write to that pull request.
+Put the video, the transcript and the commit into the pull request. [Attach it to a pull request](references/pr-attachment.md) has the commands, the size limits and the evidence text. Uploading publishes it: do it only when you may write to that pull request.
 
 ## What a video proves
 

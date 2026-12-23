@@ -6,8 +6,16 @@ Changes to the command, the skills and the model preset are listed separately, b
 
 ## [Unreleased]
 
+### Changed
+
+- Pull requests opened by `sfactory` now carry a short description with the outcome and the evidence for the commit. The full receipt, with models and history, stays in `.factory/receipts/`.
+- The clutter check asks why a change over 400 lines is not split, and asks for approval above 800 lines.
+- Builder, repair and review prompts ask for fewer code comments and for fixes instead of comments that explain workarounds.
+
 ### Documentation
 
+- Added [pull request rules](skills/software-factory/references/pull-requests.md) and [running the factory continuously](skills/software-factory/references/operations.md): clean pull requests, corrections as code, work-in-progress caps, risk-scaled review, size bands, the merge queue, machine hygiene and outcome-based weekly measures.
+- Updated the Grok Bot team pack, setup prompt and contributing guide to match.
 - Added a [Grok Bot quick start](docs/grok-bot.md) and a [seven-bot team pack](templates/grok-bot/) with a setup prompt.
 - Documented the [T3 Code command line and MCP server](docs/t3-code.md).
 

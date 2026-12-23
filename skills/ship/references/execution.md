@@ -21,7 +21,7 @@ Split work only where the pieces are independent. Each package has:
 
 Agree on shared contracts first and merge them first. Then run dependency waves. One owner integrates and tests the combined result, because parts that pass alone can fail together. Without parallel agents, run the same packages one after the other.
 
-Keep a pull request under about 400 changed lines, without generated files. Above that, reviewers start to skim.
+Keep a pull request near 400 changed lines, without generated files. From 401 to 800, say why it is not split. Over 800 needs approval to stay one change, unless the lines are tests. Unrelated changes are always split.
 
 ## Bug fixes
 
@@ -51,6 +51,10 @@ Every visible control works or is absent. No "coming soon" buttons.
 - Make writes safe to repeat.
 - Read the result back from the destination. A success message is a claim.
 - Split destructive migrations: add, copy, switch, and remove later in a separate change.
+
+## Code comments
+
+Comment only where the code cannot say why. A comment that explains a workaround is a sign to fix the cause. When the same mistake happens twice, add a lint rule, a type or a test instead of a note.
 
 ## Review packet
 

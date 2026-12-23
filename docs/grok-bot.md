@@ -32,6 +32,8 @@ Use `sfactory run --once` for a command-driven run. If you use T3 Code, keep the
 3. The lead sends the request, commit and references to an independent code reviewer. For visible changes, the design reviewer tries the flow and checks the captures.
 4. The lead gives a second opinion on yellow and red work. QA verifies the exact commit, preview and checks. At level 1 you approve and merge every change. QA is the only bot allowed to merge when the level permits it.
 
+Bots message each other only when someone must act, with no acknowledgements or FYI messages. Pull requests carry a short plain-English description and verification evidence, without model names, signatures or comment walls.
+
 Bots take engineering, QA, scope and process decisions to the lead. The lead bundles owner decisions into as few questions as possible. Only the owner can approve red work, spending, permission changes or higher autonomy. [Approval rules](configuration.md#risk-and-approval) still apply at every level.
 
 ## One-Click Grok Bot Templates

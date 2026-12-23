@@ -21,13 +21,16 @@ Create seven bots. Give each the full matching role file as its instructions. If
 - QA & Release Engineer (qa-release-engineer.md)
 - Guardrails Engineer (guardrails-engineer.md)
 
-Have the lead assign independent code review outside all builder families. Keep decisions and evidence on the pull request, tracker or local spec. Message bots only when action is needed. Route engineering, QA, scope and process decisions to the lead. Have the lead bundle owner approvals for red work, spending, permission changes and higher autonomy. At level 1 I approve and merge every change.
+Have the lead assign independent code review outside all builder families. Keep decisions and evidence on the tracker or local spec. Pull requests get a short plain-English description and verification evidence only: no model names, effort levels, bot signatures, thread ids or review comment walls. Message bots only when action is needed; no acknowledgements or FYI messages.
+
+Keep the factory moving: run independent items in parallel within work-in-progress caps (start with 3 in build and 2 waiting for final testing), let the lead assign ready work to idle builders while the caps and usage allow, and let clean pull requests go ahead of a conflicted one in the merge queue. Scale review depth to risk, and measure each week by verified user outcomes, not by pull request count. Route engineering, QA, scope and process decisions to the lead. Have the lead bundle owner approvals for red work, spending, permission changes and higher autonomy. At level 1 I approve and merge every change.
 
 Create these recurring checks in my time zone within approved access and budget. Reuse matching schedules. Report anything you cannot schedule.
 - Lead, daily at 08:00 and 18:00. Give me a TL;DR of progress, blockers and decisions I need to make.
 - Project Manager, weekdays at 09:00 and 15:00. Triage issues and check capacity and stalled work.
 - QA, nightly at 01:00. Run the full project test suite and record the commit and results.
-- Guardrails Engineer, daily at 07:00. Check CI spend against the approved budget and flag risks to the lead.
+- Guardrails Engineer, daily at 07:00. Check CI spend against the approved budget, check free disk space and memory on the builder and test machines, and flag risks to the lead.
+- Lead, every 30 minutes during working hours. If a builder is idle, ready work exists and the work-in-progress caps and usage allow, assign the next ready item. Stay silent when there is nothing to assign.
 
 Verify the bots and schedules. Tell me in plain language what is active, what is only proposed, what the checks found and anything I still need to do.
 ```

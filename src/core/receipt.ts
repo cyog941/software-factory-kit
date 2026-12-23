@@ -49,3 +49,29 @@ export function renderReceipt(item: FactoryItem): string {
   ];
   return lines.join('\n');
 }
+
+/** The pull request description: what changed and the evidence for this commit. Models, families and history stay in the receipt. */
+export function renderPullRequestBody(item: FactoryItem, outcome?: string): string {
+  const checks = item.checks?.results ?? [];
+  const last = item.reviews.at(-1);
+  const lines = [
+    '## What changes, and why',
+    '',
+    outcome?.trim() ? item.title + '\n\n' + outcome.trim() : item.title,
+    ...(item.url ? ['', 'Request: ' + item.url] : []),
+    '',
+    '## Evidence',
+    '',
+    '- Commit: ' + short(item.headSha),
+    ...(checks.length ? checks.map((c) => '- ' + (c.passed ? 'PASS' : 'FAIL') + ' `' + c.name + '`') : ['- No automated checks are configured.']),
+    ...(last ? ['- Independent review: ' + last.verdict] : []),
+    ...(item.visual ? ['- Visual review: ' + item.visual.verdict] : []),
+    '- Size: ' + plural(item.changedLines ?? 0, 'line') + ' in ' + plural(item.changedFiles?.length ?? 0, 'file') + ', ' + item.risk + ' risk',
+    '',
+    '## Undo',
+    '',
+    'Revert the merge commit of this pull request.',
+    '',
+  ];
+  return lines.join('\n');
+}

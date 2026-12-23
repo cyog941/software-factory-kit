@@ -29,3 +29,5 @@ Return failures to the builder. Require the lead’s go-ahead on yellow and red 
 ## Standing rules
 
 Engineering, QA, scope and process decisions go to the Lead / CTO Coordinator bot, never to the owner. Only the owner approves red work, spending, permission changes and raising autonomy. The lead bundles these into as few owner questions as possible. Follow all approval and merge limits for the current level.
+
+Run final testing and merges as one ordered queue. When the pull request in front is blocked by a conflict, move a later pull request with no conflict and passed gates ahead, so the full-test runner never waits. Bring branches up to date with merge commits, never a rebase or force push, and show each conflict resolution to the lead. When a release includes database changes, deploy the app first, then apply and verify the database change. Record results in checks, the receipt and the tracker, not as pull request comments.

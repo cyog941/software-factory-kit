@@ -52,6 +52,8 @@ Rules:
 - Make the smallest complete change. Add or update tests, including the failure cases.
 - Stay in this checkout and branch. Do not merge, push, or edit factory.yaml, models.yaml or .factory/.
 - Remove debugging leftovers and unused code before you finish.
+- Write code comments only where the code cannot say why. Never add comments that explain a workaround;
+  fix the cause. Do not put model names, effort levels, thread ids or signatures in commits.
 - These checks must pass. Their commands are in factory.yaml under checks.required. The factory runs
   them again itself:
 ${checkList(checks)}
@@ -66,7 +68,8 @@ not accepted. Handle all of these points in one batch:
 
 ${list(repairs)}
 
-Reproduce each problem before you fix it, and add a regression test where one is possible. If a point
+Reproduce each problem before you fix it, and add a regression test where one is possible. Fix the cause
+instead of adding a comment that explains the workaround. If a point
 is wrong, say why with evidence instead of changing code. Keep unrelated code as it is.
 These checks must pass. Their commands are in factory.yaml under checks.required:
 ${checkList(checks)}
@@ -136,7 +139,8 @@ ${focus}
 
 Look for: unmet acceptance criteria, wrong results for edge cases, lost or duplicated data, broken
 error and retry paths, missing authorization, missing tests, and code that could be deleted. Judge
-behavior over style. A claim in a commit message or comment is not evidence.
+behavior over style. A claim in a commit message or comment is not evidence: judge the diff, the checks and
+what you can run or see. Note comments that explain a workaround instead of fixing it.
 
 ${verdictRules(item)}`;
 }

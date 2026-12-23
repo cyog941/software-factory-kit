@@ -63,3 +63,6 @@ An item that cannot continue becomes `blocked`, with the reason recorded.
 - Stay inside the worktree and branch you were given. Do not merge, push, or edit `factory.yaml`,
   `models.yaml` or anything in `.factory/`.
 - Report what you ran and what happened. If a check was not run, say so.
+- Keep pull request descriptions to what changed, why, and the evidence. No model names, effort levels,
+  signatures, thread ids or comment walls. Comment in code only where the code cannot say why.
+- When the same mistake happens twice, add a lint rule, a type or a test instead of another written rule.
