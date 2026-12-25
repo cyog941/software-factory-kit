@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 708" width="1120" height="708" role="img" aria-labelledby="title desc">
   <title id="title">sfactory demo in a terminal</title>
-  <desc id="desc">An agent builds a change and its tests pass. A reviewer from another model family answers "AI said no": a lost response creates a duplicate record. The builder fixes it and adds a regression test. The second review passes. The change is ready for approval, and nothing was merged.</desc>
+  <desc id="desc">An agent builds a change and its tests pass. A reviewer from another model family answers "REJECTED": a lost response creates a duplicate record. The builder fixes it and adds a regression test. The second review passes. The change is ready for approval, and nothing was merged.</desc>
   <style>
     /* Without animation, everything below is the finished run. The animation starts and ends on that same frame. */
     text { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 21px; fill: #E9EDF1; }
@@ -52,6 +52,7 @@
     @keyframes no     { 0%, 7% { opacity: 1; } 8%, 47% { opacity: 0; } 48%, 100% { opacity: 1; } }
     @keyframes stamp {
       0%, 7% { opacity: 1; transform: scale(1); }
+      7.9% { opacity: 0; transform: scale(1); }
       8%, 47% { opacity: 0; transform: scale(1.7); }
       48% { opacity: 1; transform: scale(.96); }
       49%, 100% { opacity: 1; transform: scale(1); }
@@ -109,8 +110,8 @@
   </g>
   <text class="a probe" x="164" y="388">its own tests<tspan class="bad" x="352">1 passed, 1 failed</tspan></text>
   <g class="a stamp">
-    <rect x="164" y="301" width="152" height="31" rx="3" fill="#D93A40"/>
-    <text x="240" y="324" text-anchor="middle" font-weight="700" style="fill:#FFFFFF">AI SAID NO</text>
+    <rect x="164" y="301" width="128" height="31" rx="3" fill="#D93A40"/>
+    <text x="228" y="324" text-anchor="middle" font-weight="700" style="fill:#FFFFFF">REJECTED</text>
   </g>
   <text class="a why" x="164" y="420"><tspan class="bad">blocker</tspan>: A lost response creates a duplicate record (save-form.js:4)</text>
 

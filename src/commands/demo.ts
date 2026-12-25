@@ -348,7 +348,7 @@ function renderDemo({ item, commits, builds, probes }: DemoResult): string {
   return [
     step('PLAN', item.title, ['3 acceptance checks, isolated worktree, branch ' + item.branch!]),
     step('BUILD', `${short(commits[0]!.sha)} ${commits[0]!.subject}`, [by('scripted-builder', author), `project tests   ${tests(builds[0]!)}`]),
-    step('REVIEW', pc.bgRed(pc.white(pc.bold(' AI SAID NO '))), [
+    step('REVIEW', pc.bgRed(pc.white(pc.bold(' REJECTED '))), [
       `${by(rejected!.model, rejected!.family)}, on ${short(rejected!.sha)}`,
       `its own tests   ${tests(probes[0]!)}`,
       `${pc.red(finding.severity)}: ${finding.title} (${finding.file}:${finding.line})`,

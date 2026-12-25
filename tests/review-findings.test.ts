@@ -440,10 +440,10 @@ describe('release', () => {
 
 describe('credentials in raw output', () => {
   it('keeps the output of a failed setup out of the tracker and the token out of everything', async () => {
-    const setup = line({ config: { checks: { setup: [[process.execPath, '-e', `console.error('registry said no: ' + ${TOKEN_CODE}); process.exit(1)`]] } } });
+    const setup = line({ config: { checks: { setup: [[process.execPath, '-e', `console.error('registry refused: ' + ${TOKEN_CODE}); process.exit(1)`]] } } });
     const [item] = await setup.coordinator().run();
     expect(item!.state).toBe('blocked');
-    expect(item!.blockedReason).toContain('registry said no: [redacted]');
+    expect(item!.blockedReason).toContain('registry refused: [redacted]');
     const note = read(setup.root, 'specs', 'blocked', 'a.md');
     expect(note).not.toContain('[redacted]');
     expect(note).toContain('sfactory status');

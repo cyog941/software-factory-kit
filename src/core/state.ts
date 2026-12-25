@@ -27,7 +27,7 @@ export interface ReviewRecord {
   model: string;
   family: string;
   verdict: 'PASS' | 'REVISE' | 'BLOCKED';
-  /** The commit this verdict is about. It says nothing about any other commit. */
+  /** The commit this verdict is about. It does not cover any other commit. */
   sha: string;
   summary: string;
   findings: Finding[];

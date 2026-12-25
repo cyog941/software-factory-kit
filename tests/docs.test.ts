@@ -9,7 +9,7 @@ import { createContext } from '../src/context.js';
 import { packageRoot, preset, read } from './helpers/fakes.js';
 
 const readme = read(packageRoot, 'README.md').replace(/\r\n/g, '\n');
-const models = read(packageRoot, 'docs', 'models.md').replace(/\r\n/g, '\n');
+const modelsDoc = read(packageRoot, 'docs', 'models.md').replace(/\r\n/g, '\n');
 const asset = (name: string): string => path.join(packageRoot, 'assets', name);
 
 describe('README', () => {
@@ -32,9 +32,9 @@ describe('docs/models.md', () => {
         const models = route.candidates.map((c) => `${preset.models[c.model]!.name} (${c.effort ?? preset.models[c.model]!.defaultEffort})`);
         return models.join(' → ') + (route.humanReview ? ' + **you**' : '');
       });
-      expect(models).toContain(`| \`${slot}\` | ${cells.join(' | ')} |`);
+      expect(modelsDoc).toContain(`| \`${slot}\` | ${cells.join(' | ')} |`);
     }
-    expect(models).toContain(`verified on ${preset.verifiedAt}`);
+    expect(modelsDoc).toContain(`verified on ${preset.verifiedAt}`);
   });
 });
 

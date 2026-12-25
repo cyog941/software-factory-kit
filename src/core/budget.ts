@@ -93,7 +93,7 @@ export class UsageLedger {
     this.refresh();
     const usage = this.plans[plan];
     const { start, end, days } = this.window(plan);
-    // A percentage recorded before the current window says nothing about this one.
+    // A percentage recorded before the current window is no guide to this one.
     const current = usage?.recordedAt !== undefined && Date.parse(usage.recordedAt) >= start.getTime();
     const usedPct = current ? usage.usedPct : undefined;
     const capPct = this.config.plan_usage_threshold * 100;

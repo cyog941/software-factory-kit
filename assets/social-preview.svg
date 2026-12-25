@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title desc">
-  <title id="title">Software Factory: the AI that says no</title>
-  <desc id="desc">A work item moves along a factory line: plan, build, review, fix, ship. At review it is stamped "AI said no" because one save created two records. After the fix it ships.</desc>
+  <title id="title">Software Factory: an AI agent team that refuses to ship bad code</title>
+  <desc id="desc">A work item moves along a factory line: plan, build, review, fix, ship. At review it is stamped "REJECTED" because one save created two records. After the fix it ships.</desc>
   <style>
     text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }
     .card { fill: #161B22; stroke: #F5F1E8; stroke-opacity: .28; stroke-width: 1.6; }
@@ -10,7 +10,7 @@
   <rect width="1280" height="640" fill="#0D1117"/>
 
   <!-- Headline -->
-  <text x="62" y="152" font-size="116" font-weight="700" letter-spacing="-4" fill="#F5F1E8">The AI that says no.</text>
+  <text x="67" y="152" font-size="52" font-weight="700" letter-spacing="-1" fill="#F5F1E8">An AI agent team that refuses to ship bad code.</text>
   <text x="68" y="214" font-size="33" fill="#F5F1E8"><tspan font-weight="700" fill="#F59E0B">Software Factory</tspan><tspan dx="16" fill-opacity=".82">Agents build. Another agent checks. You ship.</tspan></text>
 
   <!-- Belt: amber while work is open, red at the rejection, mint once it is verified -->
@@ -58,7 +58,7 @@
   <g transform="translate(640 390) rotate(-8)">
     <rect x="-196" y="-58" width="392" height="116" rx="11" fill="#0D1117" stroke="#EF4444" stroke-width="9"/>
     <rect x="-182" y="-44" width="364" height="88" rx="5" fill="none" stroke="#EF4444" stroke-width="2.5"/>
-    <text y="22" font-size="62" font-weight="800" text-anchor="middle" textLength="322" lengthAdjust="spacingAndGlyphs" fill="#EF4444">AI SAID NO</text>
+    <text y="22" font-size="62" font-weight="800" text-anchor="middle" textLength="322" lengthAdjust="spacingAndGlyphs" fill="#EF4444">REJECTED</text>
   </g>
 
   <!-- Fix: a small diff -->

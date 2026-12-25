@@ -2,7 +2,7 @@
 
 # Software Factory
 
-### The AI that says no.
+### An AI agent team that refuses to ship bad code.
 
 [![CI](https://github.com/cyog941/software-factory-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/cyog941/software-factory-kit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4F5B67)](LICENSE)
@@ -19,7 +19,7 @@ npx --yes github:cyog941/software-factory-kit demo
 npx --yes github:cyog941/software-factory-kit init --plan
 ```
 
-<p><img src="assets/demo-hero.svg" width="100%" alt="sfactory demo in a terminal. An agent builds a change and its tests pass. A reviewer from another model family answers AI SAID NO: a lost response creates a duplicate record, save-form.js line 4. The builder fixes it and adds a regression test. The second review passes. The change is ready for approval. Nothing was merged. That decision is yours."></p>
+<p><img src="assets/demo-hero.svg" width="100%" alt="sfactory demo in a terminal. An agent builds a change and its tests pass. A reviewer from another model family answers REJECTED: a lost response creates a duplicate record, save-form.js line 4. The builder fixes it and adds a regression test. The second review passes. The change is ready for approval. Nothing was merged. That decision is yours."></p>
 
 <details>
 <summary>Read the full output</summary>
@@ -37,7 +37,7 @@ The two agents are scripted, so the demo is free and runs anywhere. The git repo
             scripted-builder, family "north"
             project tests   2 passed, 0 failed
 
-  REVIEW     AI SAID NO 
+  REVIEW     REJECTED 
             scripted-reviewer, family "south", on 860f0eb
             its own tests   1 passed, 1 failed
             blocker: A lost response creates a duplicate record (save-form.js:4)
@@ -66,7 +66,7 @@ The two agents are scripted, so the demo is free and runs anywhere. The git repo
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagram-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/diagram-light.svg">
-  <img src="assets/diagram-light.svg" width="100%" alt="Plan, then build and run your checks, then a review by another model family. If it passes, user interface work gets a visual check. Then you approve, and the change is merged. When the review says no or the visual check fails, the change is fixed, your checks run again, and it goes back to review. A weekly retro brings at most three proposals back to the plan.">
+  <img src="assets/diagram-light.svg" width="100%" alt="Plan, then build and run your checks, then a review by another model family. If it passes, user interface work gets a visual check. Then you approve, and the change is merged. When the review rejects the change or the visual check fails, the change is fixed, your checks run again, and it goes back to review. A weekly retro brings at most three proposals back to the plan.">
 </picture></p>
 
 - **Plan.** A spec says what should be true afterwards. An architect turns it into a short plan.
