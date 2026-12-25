@@ -52,10 +52,11 @@ An item that cannot continue becomes `blocked`, with the reason recorded.
 | `sfactory run --once` | Take one item through the line |
 | `sfactory run --item <id>` | Work on one item, or resume a blocked one |
 | `sfactory run --item <id> --approve` | Approve a reviewed item and merge it |
-| `sfactory status` | Queue, item states, reviews and budget |
+| `sfactory status` | Queue, item states, reviews, speed and budget |
 | `sfactory budget --set claude=45` | Record how much of a plan is used |
-| `sfactory doctor` | Check the setup |
-| `sfactory retro` | Weekly scorecard and at most three improvements |
+| `sfactory doctor` | Check the setup and how ready the repository is. `--ci` fails on drift |
+| `sfactory retro` | Speed week over week and at most three improvements |
+| `sfactory report` | The same as one HTML page to share |
 
 ## For coding agents
 

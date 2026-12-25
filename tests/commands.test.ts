@@ -26,7 +26,7 @@ async function project(options: InitOptions = {}, ctx: Partial<Context> = {}) {
 
 describe('init --yes', () => {
   it('writes a complete, valid setup', async () => {
-    const root = tempRepo({ 'package.json': '{"name":"x","scripts":{"test":"node --test"}}\n', '.gitignore': 'node_modules/' });
+    const root = tempRepo({ 'package.json': '{"name":"x","scripts":{"test":"node --test"}}\n' });
     const ctx = testContext({ cwd: root, which: commands('claude', 'codex') });
     await runInit(ctx, { yes: true });
 
@@ -42,7 +42,7 @@ describe('init --yes', () => {
     expect(loadModelsConfig(root, config).preset).toBe(preset.preset);
     expect(read(root, 'FACTORY.md')).toContain('`npm run test`');
     expect(read(root, 'FACTORY.md')).not.toContain('{{');
-    expect(read(root, '.gitignore')).toBe('node_modules/\n# Software Factory runtime state\n.factory/\n');
+    expect(read(root, '.gitignore')).toBe('# Software Factory runtime state\n.factory/\n');
     for (const folder of ['inbox', 'active', 'completed', 'blocked']) expect(exists(root, 'specs', folder)).toBe(true);
     expect(exists(root, '.claude', 'skills', 'software-factory', 'SKILL.md')).toBe(true);
     expect(read(root, 'AGENTS.md')).toContain('FACTORY.md');
@@ -107,6 +107,17 @@ describe('init --yes', () => {
     expect(fs.readdirSync(root).sort()).toEqual(['factory.yaml', 'linked']);
     await createProgram(ctx).parseAsync(['node', 'sfactory', 'init', '--yes', '--allow-external']);
     expect(fs.readdirSync(outside).length + fs.readdirSync(parent).length).toBeGreaterThan(2);
+  });
+
+  it('adds no example to specs that already exist outside the project', async () => {
+    const specs = path.join(tempDir(), 'specs');
+    fs.mkdirSync(specs);
+    // On Windows this form counts as another drive, so the path stays absolute.
+    const settings = { tracker: { provider: 'local', local: { path: path.toNamespacedPath(specs) } } };
+    const root = tempRepo({ 'factory.yaml': JSON.stringify({ version: 1, project: { name: 'x' }, ...settings }) });
+    const { written } = await runInit(testContext({ cwd: root }), { plan: true, allowExternal: true });
+    expect(written.filter((file) => file.endsWith('example-form-retry.md'))).toEqual([]);
+    expect(written.filter((file) => file.endsWith('inbox/.gitkeep'))).toHaveLength(1);
   });
 
   it('does not install skills through a link that leaves the project', async () => {
@@ -240,11 +251,21 @@ describe('doctor', () => {
     expect(ctx.text()).toContain('run "sfactory init"');
   });
 
-  it('checks only the package with --ci', async () => {
-    const exec = fakeExec(({ command }) => ({ stdout: `${command} version 1.0` }));
-    const checks = await byName(testContext({ cwd: tempDir(), exec }), { ci: true });
-    expect(Object.keys(checks)).toEqual(['node', 'git', 'model preset', 'bundled skills', 'templates']);
-    expect(Object.values(checks).every((c) => c.status === 'PASS')).toBe(true);
+  it('checks no agents and no accounts with --ci', async () => {
+    const { ctx } = await project({ tracker: 'linear', trackerProject: 'ENG' });
+    const checks = await byName(ctx, { ci: true });
+    expect(Object.keys(checks)).toEqual([
+      'node', 'git', 'model preset', 'bundled skills', 'templates', 'factory.yaml', 'models.yaml',
+      'project checks', 'CI', 'git hooks', 'AGENTS.md', 'runtime state',
+    ]);
+    expect(checks.CI).toMatchObject({ status: 'FAIL' });
+  });
+
+  it('fails with --ci in a folder without a factory', async () => {
+    const ctx = testContext({ cwd: tempDir() });
+    const checks = await byName(ctx, { ci: true });
+    expect(checks['factory.yaml']).toMatchObject({ status: 'FAIL' });
+    expect(await runDoctor(ctx, { ci: true })).toBe(1);
   });
 
   it('fails without git', async () => {

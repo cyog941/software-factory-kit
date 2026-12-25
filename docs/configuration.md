@@ -178,6 +178,24 @@ checks:
 
 For interface work, the visual reviewer must leave a complete set of captures of the exact commit: at least one complete, undamaged PNG for each size in `visual.viewports`, as wide as the screen and at least as high. Without it, a `PASS` does not count and the item is blocked.
 
+## Is the repository ready?
+
+`sfactory doctor` looks for gates that really work, and prints `file:line` for each one it finds. A sentence that says "we test everything" proves nothing.
+
+| Check | Passes when |
+|---|---|
+| `project checks` | Every command in `checks.required` runs a script that exists and does something |
+| `CI` | A workflow runs commands on pull requests |
+| `CI runs the checks` | Every required check runs there, directly or through a package script, and its failure fails the job |
+| `drift guard` | CI runs `doctor --ci` |
+| `git hooks` | Hooks run commands that exist. Without hooks, CI has to gate pull requests |
+| `AGENTS.md` | The commands, links and factory files it names exist |
+| `runtime state` | `.factory/` is ignored and nothing in it is committed |
+
+On your machine a gap is a warning. With `--ci` it is a failure and the exit code is 1, except for a missing drift guard, a missing or outdated factory section in `AGENTS.md` and a missing ignore rule, which stay warnings. `--ci` skips agents, trackers and accounts. `--json` has the full list of proofs.
+
+It reads GitHub Actions, GitLab CI, CircleCI, Azure Pipelines and Bitbucket Pipelines. A step that may fail (`continue-on-error`, `|| true`, a pipe) does not count as a gate.
+
 ## Risk and approval
 
 | Lane | Rule |
@@ -228,15 +246,15 @@ budget:
 | Path | Content | Commit it? |
 |---|---|---|
 | `factory.yaml`, `models.yaml`, `FACTORY.md` | Settings, models, the short manual | Yes |
-| `AGENTS.md` | One marked block. The rest of the file is never touched | Yes |
+| `AGENTS.md` | A new file, or with `sfactory install` one marked block in yours | Yes |
 | `specs/` | The queue as files | Yes |
 | `.factory/state.json` | State of every item | No |
 | `.factory/receipts/` | What was built, who said no, and what proves it works | No |
 | `.factory/artifacts/` | Spec, plan, verdicts and captures of each item | No |
 | `.factory/worktrees/` | Checkouts of items in progress | No |
-| `.factory/retros/`, `.factory/failure-modes.md` | Reports and failure memory | No |
+| `.factory/retros/`, `.factory/failure-modes.md` | Reports, also as HTML, and failure memory | No |
 | `.factory/usage.json` | Recorded plan usage | No |
 
-`init` adds `.factory/` to your `.gitignore`. It writes only inside the project. If `models.file` or the specs folder is elsewhere on purpose, add `--allow-external`.
+`init` only adds files, and `init --plan` lists them first. What exists stays as it is, unless you pass `--force`. Without a `.gitignore` it creates one. If yours does not mention `.factory/`, it stays as it is, and `.factory/.gitignore` keeps the runtime state out of git on your machine. Add `.factory/` to your own file to cover everyone. `init` writes only inside the project. If `models.file` or the specs folder is elsewhere on purpose, add `--allow-external`.
 
 If the saved request or plan of an item in `.factory/artifacts/` is missing, the item is blocked before any agent starts. Mark it as ready again, and it starts over. Items of earlier versions keep their plan and reviews as long as their request is unchanged.

@@ -42,16 +42,16 @@ It is a small command line tool and eight portable skills. It runs on your machi
 You need [Node.js](https://nodejs.org) 20 or newer and git. Run this in the project you want to work on:
 
 ```bash
-npx @cyog941/software-factory init
-npx @cyog941/software-factory demo
+npx --yes github:cyog941/software-factory-kit init --yes
+npx --yes github:cyog941/software-factory-kit demo
 ```
 
-`init` looks at your project, asks a few short questions and writes the configuration. `demo` runs a complete line in a temporary folder. It needs no API keys and leaves nothing behind.
+`init --yes` looks at your project, asks nothing and writes safe defaults. It **only adds files**: whatever exists stays exactly as it is and is listed as skipped. Put `--plan` in place of `--yes` to see every file first, or leave both out to answer a few short questions. `demo` runs a complete line in a temporary folder. It needs no API keys and leaves nothing behind.
 
 > [!NOTE]
-> Does npm answer `404`? Then the first npm release is not out yet. [Install from source](#install-from-source) instead. It takes one more minute.
+> npm 12 and later answer `EALLOWGIT`, because they no longer install from git without permission. Allow it for this one command: `npx --yes --allow-git=all github:cyog941/software-factory-kit init --yes`
 
-Everything below uses the short command `sfactory`. Get it with `npm install --global @cyog941/software-factory`, or keep typing `npx @cyog941/software-factory`.
+The first start takes about a minute, because npm builds the command from source. Everything below uses the short command `sfactory`. Get it by [installing from source](#install-from-source), or keep typing `npx --yes github:cyog941/software-factory-kit`.
 
 ### Let your agent install it
 
@@ -61,15 +61,17 @@ Paste this into Grok Bot, Claude Code, Codex, Cursor or any other agent with acc
 Set up Software Factory in this repository: https://github.com/cyog941/software-factory-kit
 
 1. Check that Node.js 20 or newer and git are installed.
-2. Run: npx --yes @cyog941/software-factory demo
+2. Run: npx --yes github:cyog941/software-factory-kit demo
    Show me its output. It works in a temporary folder and needs no API keys.
-   If npm cannot find the package, clone the repository outside of this project, run
+   If npm answers EALLOWGIT, add --allow-git=all after --yes in every command here.
+   If it still fails, clone the repository outside of this project, run
    "npm ci", "npm run build" and "npm link" there, and use the command "sfactory" instead.
 3. Ask me where work comes from (local specs, GitHub, Linear or Jira), which coding agents
    I use and which budget tier fits (bootstrap, pro or full).
-4. Run: npx --yes @cyog941/software-factory init --yes --autonomy 1
+4. Run: npx --yes github:cyog941/software-factory-kit init --plan --autonomy 1
    Add --tracker, --tracker-project, --harness and --tier according to my answers.
-5. Run: npx --yes @cyog941/software-factory doctor
+   Show me the list, then run the same command with --yes instead of --plan.
+5. Run: npx --yes github:cyog941/software-factory-kit doctor
    Explain every WARN and FAIL in one sentence, with the fix.
 6. Show me which files were added. Do not commit them, do not start a factory run and do not
    raise the autonomy level unless I ask for it.
@@ -86,6 +88,16 @@ npm link
 ```
 
 Now `sfactory init` and `sfactory demo` work in every project.
+
+### Keep the setup from drifting
+
+Add one line to the workflow that checks your pull requests, after the checkout:
+
+```yaml
+      - run: npx --yes github:cyog941/software-factory-kit doctor --ci
+```
+
+It fails when a gate only exists on paper: a check in `factory.yaml` without a script, a check that CI never enforces, an `AGENTS.md` that names commands or files that are gone. Every PASS names the file and line that proves it. [What it checks](docs/configuration.md#is-the-repository-ready).
 
 ### Your first real item
 
@@ -293,6 +305,12 @@ Most agent setups collect rules until nobody reads them. `sfactory retro` works 
 ```text
 Factory retrospective, 2026-12-10 to 2026-12-17
 
+                             LAST 7 DAYS  7 DAYS BEFORE  CHANGE
+  Shipped                    0            0              no change
+  Time to land (median)      n/a          n/a            n/a
+  Time to land (average)     n/a          n/a            n/a
+  Runs that needed a repair  n/a          n/a            n/a
+
   Merged pull requests                0
   Break rate                          unknown (0 reverted, 0 fixed forward)
   Recovery time (median)              unknown
@@ -307,6 +325,7 @@ Proposals
 
 This is a real report about the demo above. One rejected change is an anecdote, so it proposes nothing.
 
+- **Speed, week over week.** What shipped, how long it took from the start of a run to the merge, and how many runs a reviewer sent back. `sfactory report` turns it into one self-contained HTML page.
 - **At most three proposals**, each with evidence. "None" is a good result.
 - **Tests and deletions first.** The command never proposes another written rule.
 - **Failure memory.** `.factory/failure-modes.md` counts what reviewers keep finding. When the same mistake appears in a second item, the retro asks for an automated check.
@@ -350,14 +369,15 @@ Manager apps such as [Grok Bot](docs/grok-bot.md) can use the skills, the factor
 
 | Command | What it does | Useful options |
 |---|---|---|
-| `sfactory init` | Set up the factory in this project | `--yes` `--tracker` `--harness` `--tier` `--autonomy` `--allow-external` |
+| `sfactory init` | Set up the factory in this project | `--yes` `--plan` `--tracker` `--harness` `--tier` `--autonomy` `--allow-external` |
 | `sfactory install` | Link the skills into your agents | `--all` `--scope user` `--copy` |
-| `sfactory doctor` | Check the setup | `--online` `--json` `--ci` |
+| `sfactory doctor` | Check the setup and how ready the repository is | `--online` `--json` `--ci` |
 | `sfactory run` | Take ready work through the line | `--once` `--dry-run` `--item <id>` `--approve` |
-| `sfactory status` | Show the queue, items, reviews and budget | `--json` |
+| `sfactory status` | Show the queue, items, reviews, speed and budget | `--json` |
 | `sfactory budget` | Show or record how much of each plan is used | `--set claude=45` |
 | `sfactory demo` | Watch a complete line, no API keys needed | `--keep` |
-| `sfactory retro` | Weekly scorecard and at most three proposals | `--since 2w` `--json` |
+| `sfactory retro` | Speed week over week, a scorecard and at most three proposals | `--since 2w` `--json` `--html` |
+| `sfactory report` | The same as one HTML file to share | `--since 2w` `--html week.html` |
 
 `sfactory <command> --help` lists every option.
 

@@ -1,0 +1,16 @@
+version: 1
+
+project:
+  name: software-factory-kit
+  stack: [node, typescript, cli]
+
+models:
+  file: presets/models/2026-12.yaml
+
+checks:
+  setup: [[npm, ci]]
+  required:
+    typecheck: [npm, run, typecheck]
+    lint: [npm, run, lint]
+    test: [npm, run, test]
+    build: [npm, run, build]

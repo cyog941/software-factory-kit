@@ -5,6 +5,7 @@ import { factorySchema, type FactoryConfig } from '../config/factory-schema.js';
 import type { Context } from '../context.js';
 import { UsageLedger } from '../core/budget.js';
 import { Router, availableProviders, describeModel } from '../core/routing.js';
+import { collectReadiness, proofOf } from '../core/readiness.js';
 import { Store, factoryPaths } from '../core/store.js';
 import { detectGit, type GitInfo } from '../detect/git.js';
 import { HARNESS_DEFINITIONS, detectHarnesses } from '../detect/harnesses.js';
@@ -12,7 +13,7 @@ import { createHarness } from '../harnesses/index.js';
 import { SKILLS, missingSkills } from '../installer/skills.js';
 import { createTracker } from '../trackers/index.js';
 import { messageOf } from '../util/errors.js';
-import { isFile, readIfExists } from '../util/fs.js';
+import { isFile } from '../util/fs.js';
 import { badge, plural, table, type CheckStatus } from '../util/ui.js';
 import { render } from './init.js';
 
@@ -20,20 +21,24 @@ export interface DoctorCheck {
   name: string;
   status: CheckStatus;
   message: string;
+  /** "file:line" of what the verdict is based on. */
+  proof?: string[];
 }
+
+type Verdict = [status: CheckStatus, message: string, proof?: string[]];
 
 export interface DoctorOptions {
   json?: boolean;
   /** Contact the tracker. */
   online?: boolean;
-  /** Check the package and the basics only; a build machine has no agents or accounts. */
+  /** Check what is in the repository, and fail on gaps. Skips agents and accounts, which a build machine does not have. */
   ci?: boolean;
 }
 
 export async function collectChecks(ctx: Context, options: DoctorOptions = {}): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [];
-  const add = (name: string, status: CheckStatus, message: string): void => void checks.push({ name, status, message });
-  const attempt = async (name: string, work: () => Promise<[CheckStatus, string]> | [CheckStatus, string], onError: CheckStatus = 'FAIL'): Promise<void> => {
+  const add = (name: string, status: CheckStatus, message: string, proof: string[] = []): void => void checks.push({ name, status, message, ...(proof.length > 0 ? { proof } : {}) });
+  const attempt = async (name: string, work: () => Promise<Verdict> | Verdict, onError: CheckStatus = 'FAIL'): Promise<void> => {
     try {
       add(name, ...(await work()));
     } catch (error) {
@@ -65,28 +70,38 @@ export async function collectChecks(ctx: Context, options: DoctorOptions = {}): 
       parseYaml(factorySchema, render(text, sample), 'templates/factory.yaml');
       return ['PASS', 'factory.yaml template is valid'];
     });
-    return checks;
   }
 
   // The project
   const git: GitInfo = gitVersion ? await detectGit(ctx.exec, ctx.cwd) : { isRepo: false, baseBranch: 'main' };
   const root = path.resolve(git.root ?? ctx.cwd);
   const initialized = isFile(path.join(root, FACTORY_FILE));
+  const gap: CheckStatus = options.ci ? 'FAIL' : 'WARN';
   let config: FactoryConfig | undefined;
   if (!initialized) {
-    add('factory.yaml', 'WARN', 'not found; run "sfactory init" to set up this project');
+    add('factory.yaml', gap, 'not found; run "sfactory init" to set up this project');
   } else {
     await attempt('factory.yaml', () => {
       config = loadFactoryConfig(root);
-      return ['PASS', `valid (${config.tracker.provider} tracker, ${config.harness.mode} mode, autonomy ${config.autonomy.level})`];
+      return ['PASS', `valid (${config.tracker.provider} tracker, ${config.harness.mode} mode, autonomy ${config.autonomy.level})`, [proofOf(root, FACTORY_FILE, 'version')]];
     });
   }
-  if (!git.isRepo) add('repository', initialized ? 'FAIL' : 'WARN', 'not a git repository');
-  else {
+  if (!git.isRepo) add('repository', initialized ? 'FAIL' : gap, 'not a git repository');
+  else if (!options.ci) {
     const base = config?.project.base_branch ?? git.baseBranch;
     const exists = (await ctx.exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${base}`], { cwd: root })).code === 0;
     add('repository', exists ? 'PASS' : 'WARN', exists ? `base branch ${base}` : `base branch ${base} has no local commits yet`);
   }
+
+  if (config && options.ci) {
+    const current = config;
+    await attempt(current.models.file, () => {
+      const models = loadModelsConfig(root, current);
+      return ['PASS', `valid (preset ${models.preset})`, [proofOf(root, current.models.file, 'preset')]];
+    });
+  }
+  if (git.isRepo) for (const check of await collectReadiness({ root, exec: ctx.exec, config, gap })) add(check.name, check.status, check.message, check.proof);
+  if (options.ci) return checks;
 
   // Tools
   const gh = await version('gh');
@@ -103,7 +118,7 @@ export async function collectChecks(ctx: Context, options: DoctorOptions = {}): 
 
 interface Report {
   add(name: string, status: CheckStatus, message: string): void;
-  attempt(name: string, work: () => Promise<[CheckStatus, string]> | [CheckStatus, string], onError?: CheckStatus): Promise<void>;
+  attempt(name: string, work: () => Promise<Verdict> | Verdict, onError?: CheckStatus): Promise<void>;
   version(command: string, args?: string[]): Promise<string | undefined>;
 }
 
@@ -120,7 +135,7 @@ async function checkProject(ctx: Context, root: string, config: FactoryConfig, o
         ? `${describeModel(route.model)} builds, ${describeModel(route.reviewer)} reviews`
         : `${route.ok ? '' : route.reason} Enable a harness from a second model family.`,
     );
-    return ['PASS', `valid (preset ${models.preset}, verified ${models.verifiedAt}, tier ${config.models.tier})`];
+    return ['PASS', `valid (preset ${models.preset}, verified ${models.verifiedAt}, tier ${config.models.tier})`, [proofOf(root, config.models.file, 'preset')]];
   });
   await report.attempt('saved state', () => {
     const store = new Store(root);
@@ -145,10 +160,6 @@ async function checkProject(ctx: Context, root: string, config: FactoryConfig, o
     const gaps = skillDirs.filter((dir) => [root, ctx.home].every((base) => missingSkills(path.join(base, ...dir.split('/'))).length > 0));
     report.add(`skills: ${name}`, gaps.length === 0 ? 'PASS' : 'WARN', gaps.length === 0 ? skillDirs.join(', ') : `incomplete in ${gaps.join(', ')}; run "sfactory install --harness ${id}"`);
   }
-  const snippet = readIfExists(path.join(root, 'AGENTS.md'))?.includes('software-factory:start') === true;
-  report.add('AGENTS.md', snippet ? 'PASS' : 'WARN', snippet ? 'contains the factory section' : 'has no factory section; run "sfactory install"');
-  const checkNames = Object.keys(config.checks.required);
-  report.add('project checks', checkNames.length > 0 ? 'PASS' : 'WARN', checkNames.length > 0 ? checkNames.join(', ') : 'none configured, so every change needs a person');
 
   if (config.visual.enabled !== false) {
     const playwright =
@@ -163,6 +174,10 @@ async function checkProject(ctx: Context, root: string, config: FactoryConfig, o
   }
 }
 
+const SHOWN = 4;
+const shownProof = (proof: string[] = []): string =>
+  proof.length === 0 ? '' : ` [${proof.slice(0, SHOWN).join(', ')}${proof.length > SHOWN ? `, +${proof.length - SHOWN} more` : ''}]`;
+
 /** Returns the process exit code: 1 when something required is broken, 0 otherwise. */
 export async function runDoctor(ctx: Context, options: DoctorOptions = {}): Promise<number> {
   const checks = await collectChecks(ctx, options);
@@ -172,7 +187,7 @@ export async function runDoctor(ctx: Context, options: DoctorOptions = {}): Prom
     ctx.out.log(JSON.stringify({ ok, checks }, null, 2));
   } else {
     ctx.out.log('Software Factory doctor\n');
-    ctx.out.log(table(checks.map((c) => [badge(c.status), c.name, c.message.replace(/\n\s*/g, '; ')])));
+    ctx.out.log(table(checks.map((c) => [badge(c.status), c.name, `${c.message.replace(/\n\s*/g, '; ')}${shownProof(c.proof)}`])));
     ctx.out.log(`\n${count('PASS')} passed, ${plural(count('WARN'), 'warning')}, ${count('FAIL')} failed. ${ok ? 'Ready.' : 'Fix the failed checks first.'}`);
   }
   return ok ? 0 : 1;

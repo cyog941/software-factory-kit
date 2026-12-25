@@ -156,6 +156,9 @@ export function staysInside(root: string, file: string): boolean {
   }
 }
 
+/** Also true for a dangling link, which a write would replace. */
+export const isTaken = (target: string): boolean => fs.lstatSync(target, { throwIfNoEntry: false }) !== undefined;
+
 export function isDirectory(target: string): boolean {
   return fs.statSync(target, { throwIfNoEntry: false })?.isDirectory() ?? false;
 }

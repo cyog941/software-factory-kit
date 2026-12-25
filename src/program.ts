@@ -40,16 +40,18 @@ export function createProgram(ctx: Context): Command {
     .description('set up the factory in this project')
     .option('-y, --yes', 'use the detected defaults and ask nothing')
     .option('--non-interactive', 'same as --yes')
+    .option('--plan', 'list every file it would add or skip, and write nothing')
     .addOption(new Option('--tracker <name>', 'where work comes from').choices(TRACKERS))
     .option('--tracker-project <key>', 'Linear team key, Jira project key or GitHub owner/name')
     .option('--harness <list>', `agents to set up: ${HARNESSES.join(', ')}`, harnessList)
     .addOption(new Option('--tier <name>', 'budget tier').choices(TIERS))
     .option('--autonomy <level>', 'how much it may do alone, 0 to 4', level)
-    .option('--force', 'replace existing factory files')
+    .option('--force', 'replace existing factory files; without it, init only adds')
     .option('--allow-external', 'permit files outside the project')
-    .action(async (o: { yes?: boolean; nonInteractive?: boolean; tracker?: TrackerName; trackerProject?: string; harness?: HarnessId[]; tier?: Tier; autonomy?: number; force?: boolean; allowExternal?: boolean }) => {
+    .action(async (o: { yes?: boolean; nonInteractive?: boolean; plan?: boolean; tracker?: TrackerName; trackerProject?: string; harness?: HarnessId[]; tier?: Tier; autonomy?: number; force?: boolean; allowExternal?: boolean }) => {
       await runInit(ctx, {
         yes: o.yes === true || o.nonInteractive === true,
+        plan: o.plan === true,
         force: o.force === true,
         allowExternal: o.allowExternal === true,
         ...(o.tracker ? { tracker: o.tracker } : {}),
@@ -73,10 +75,10 @@ export function createProgram(ctx: Context): Command {
 
   program
     .command('doctor')
-    .description('check the setup')
+    .description('check the setup and how ready the repository is')
     .option('--json', 'machine-readable output')
     .option('--online', 'also contact the tracker')
-    .option('--ci', 'check only the package and its requirements')
+    .option('--ci', 'check what is in the repository and fail on gaps or drift; needs no agents or accounts')
     .action(async (o: { json?: boolean; online?: boolean; ci?: boolean }) => {
       process.exitCode = await runDoctor(ctx, o);
     });
@@ -94,7 +96,7 @@ export function createProgram(ctx: Context): Command {
 
   program
     .command('status')
-    .description('show the queue, items, reviews and budget')
+    .description('show the queue, items, reviews, speed and budget')
     .option('--json', 'machine-readable output')
     .action(async (o: { json?: boolean }) => {
       await runStatus(ctx, o);
@@ -119,11 +121,21 @@ export function createProgram(ctx: Context): Command {
 
   program
     .command('retro')
-    .description('weekly scorecard and at most three improvements')
+    .description('speed week over week, a scorecard and at most three improvements')
     .option('--since <period>', 'period to look at: 7d, 48h, 2w or a date', '7d')
     .option('--json', 'machine-readable output')
-    .action(async (o: { since: string; json?: boolean }) => {
+    .option('--html [path]', 'also write a page to share, by default next to the saved retro')
+    .action(async (o: { since: string; json?: boolean; html?: string | boolean }) => {
       await runRetro(ctx, o);
+    });
+
+  program
+    .command('report')
+    .description('write the retro as one HTML file to share')
+    .option('--since <period>', 'period to look at: 7d, 48h, 2w or a date', '7d')
+    .option('--html [path]', 'where to write it, by default next to the saved retro')
+    .action(async (o: { since: string; html?: string | boolean }) => {
+      await runRetro(ctx, { since: o.since, html: o.html ?? true });
     });
 
   return program;

@@ -1,5 +1,6 @@
 import { FactoryError } from '../util/errors.js';
 import { OVERSIZED_LINES } from './clutter.js';
+import { measureSpeed, median, speedMetrics, type Speed } from './speed.js';
 import type { FactoryItem } from './state.js';
 
 const HOUR_MS = 3_600_000;
@@ -103,16 +104,11 @@ export interface Scorecard {
   reviews: number;
   /** Share of items whose first review passed. */
   firstPassRate?: number;
+  /** Always the last seven days against the seven before, whatever the period is. */
+  speed: Speed;
   failureModes: FailureMode[];
   proposals: Proposal[];
 }
-
-const median = (values: number[]): number | undefined => {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1]! + sorted[middle]!) / 2;
-};
 
 export function buildScorecard(input: {
   commits: Commit[];
@@ -160,6 +156,7 @@ export function buildScorecard(input: {
     itemsBlocked: blocked.length,
     reviews: reviews.length,
     ...(firstReviews.length > 0 ? { firstPassRate: firstReviews.filter((r) => r.verdict === 'PASS').length / firstReviews.length } : {}),
+    speed: measureSpeed(items, until),
     failureModes: modes,
   };
 
@@ -230,6 +227,12 @@ export function renderRetro(card: Scorecard): string {
   return `# Factory retrospective, ${card.until.slice(0, 10)}
 
 Period: ${card.since.slice(0, 10)} to ${card.until.slice(0, 10)}. "Unknown" means there is no data; it does not mean zero.
+
+## Speed
+
+| Metric | Last 7 days | 7 days before | Change |
+|---|---|---|---|
+${speedMetrics(card.speed).map((m) => `| ${m.name} | ${m.current} | ${m.previous} | ${m.change} |`).join('\n')}
 
 ## Stability
 

@@ -5,14 +5,15 @@ Setup writes files into someone's repository. Ask first, then show what changed.
 ## With the command
 
 ```bash
+sfactory init --plan          # lists what it would add, writes nothing
 sfactory init                 # asks a few questions
 sfactory doctor               # checks tools, models, checks and tracker
 sfactory demo                 # runs the whole line with simulated agents, no account needed
 ```
 
-Without a person at the terminal, use `sfactory init --yes`. It picks the safe defaults: local specs, autonomy level 1. `--force` replaces existing files, so use it only when the person asked for that.
+Without a person at the terminal, use `sfactory init --yes`. It picks safe defaults: autonomy level 1, and GitHub issues only where they already work, else local specs. It only adds files. `--force` replaces existing ones, so use it only when the person asked for that.
 
-`sfactory install` links the bundled skills into the folders that each agent reads. Add `--copy` where links are not possible.
+`sfactory install` links the bundled skills into the folders that each agent reads, and adds the factory section to an existing `AGENTS.md`. Add `--copy` where links are not possible.
 
 ## What you get
 
