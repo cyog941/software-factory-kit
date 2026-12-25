@@ -70,7 +70,7 @@ A driver must not switch off the agent's own permission checks. Reviewers run re
 
 1. Add a dated file such as `presets/models/2027-03.yaml` and point `current.yaml` to it. Do not edit an older preset.
 2. Use only identifiers that you confirmed with the provider, and set `verifiedAt` to that day.
-3. Update the table in the README. A test compares it with the preset.
+3. Update the table in `docs/models.md`. A test compares it with the preset.
 
 ## Change a skill
 
@@ -81,7 +81,12 @@ A driver must not switch off the agent's own permission checks. Reviewers run re
 
 ## Change the artwork
 
-`assets/` contains two hand-written SVG files. They use system fonts and load nothing from outside. After a change to `social-preview.svg`, run `npm run assets` and look at the PNG before you commit it.
+`assets/` contains hand-written SVG files. They use system fonts and load nothing from outside.
+
+- `demo-hero.svg` shows real lines from `sfactory demo`. Update it when that output changes. Without animation it must show the finished run, because some viewers never animate it.
+- `diagram-light.svg` and `diagram-dark.svg` differ only in their colors. Change both.
+
+After a change to `social-preview.svg`, run `npm run assets` and look at the PNG before you commit it.
 
 ## Pull requests
 

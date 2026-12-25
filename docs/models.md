@@ -20,6 +20,34 @@ Model names age quickly. Skills and code therefore ask for a **slot**, and one f
 
 `overseer` is an optional ninth slot, for your own use in skills.
 
+## Budget tiers
+
+| | Bootstrap | Pro | Full |
+|---|---|---|---|
+| **For** | One developer | An active developer or a small team | Continuous delivery |
+| **Model families** | Two | Two or three | Three or more |
+| **Major UI work** | Needs your approval | Follows the autonomy level | Follows the autonomy level |
+
+The factory tries the candidates from left to right and skips every model that your agents cannot run, whose plan is used up, or whose family already wrote part of the change.
+
+| Slot | Bootstrap | Pro | Full |
+|---|---|---|---|
+| `bulk-coder` | DeepSeek V4.1 Flash (high) → Gemini 4 Hydrogen (medium) → Claude Sonnet 5.5 (medium) | DeepSeek V4.1 Flash (high) → Gemini 4 Hydrogen (medium) → Claude Sonnet 5.5 (medium) | DeepSeek V4.1 Flash (high) → Gemini 4 Hydrogen (medium) → Claude Sonnet 5.5 (medium) |
+| `general-coder` | Claude Sonnet 5.5 (medium) | Claude Opus 5.5 (medium) → Gemini 4 Neon (high) → GPT-6.3 Astra (medium) | Claude Opus 5.5 (medium) → Gemini 4 Neon (high) → GPT-6.3 Astra (medium) |
+| `high-stakes-coder` | Claude Sonnet 5.5 (high) + **you** | GPT-6.3 Astra (high) | Claude Fable 5.2 (high) → GPT-6.3 Astra (high) |
+| `ui-coder` | Claude Sonnet 5.5 (medium) | Claude Opus 5.5 (medium) | Claude Opus 5.5 (medium) |
+| `ui-architect` | Claude Sonnet 5.5 (high) + **you** | GPT-6.3 Astra (high) → Claude Opus 5.5 (high) | Claude Fable 5.2 (high) → GPT-6.3 Astra (high) |
+| `cross-family-reviewer` | Gemini 4 Neon (high) → DeepSeek V4.1 Flash (high) | Gemini 4 Neon (xhigh) → GPT-6.3 Astra (high) | Gemini 4 Neon (xhigh) → Claude Opus 5.5 (high) → GPT-6.3 Astra (high) → Claude Fable 5.2 (high) |
+| `architect` | Claude Sonnet 5.5 (high) | GPT-6.3 Astra (high) | Gemini 4 Neon (xhigh) → GPT-6.3 Astra (high) |
+| `visual-qa` | Gemini 4 Neon (high) | Gemini 4 Neon (high) | Gemini 4 Carbon (high) → Gemini 4 Neon (high) |
+
+<sub>The reasoning effort is in brackets. "+ **you**" means that a person must approve, whatever the autonomy level. High-stakes work is red, so it needs you in every tier.</sub>
+
+> [!IMPORTANT]
+> **These are dated recommendations, verified on 2026-12-17. Re-verify them before you rely on them.** Models, access and prices change. The source is [`presets/models/2026-12.yaml`](../presets/models/2026-12.yaml). `init` copies it into your project as `models.yaml`, and it stays pinned there until you edit it. [Change a model](#change-a-model).
+
+**Pacing.** A plan that reached 80% of its allowance gets no new work, so that some is left for your own sessions. No provider reports this number in a common way, so you record it: `sfactory budget --set claude=45`. The factory never guesses it.
+
 ## How a slot gets its model
 
 1. The candidates of your tier are tried in order, then their fallbacks.
