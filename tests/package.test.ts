@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { realExec } from '../src/util/exec.js';
 import { exists, gitEnv, packageRoot, read, tempDir, write } from './helpers/fakes.js';
 
 interface Manifest {
@@ -20,7 +21,7 @@ describe('installing from GitHub', () => {
     expect(read(packageRoot, '.gitignore')).toMatch(/^dist\/$/m);
   });
 
-  it('turns a fresh checkout into a working command, without leftovers', () => {
+  it('turns a fresh checkout into a working command, without leftovers', async () => {
     const root = tempDir();
     for (const part of ['src', 'skills', 'presets', 'templates', 'package.json', 'tsconfig.json', 'tsconfig.build.json']) {
       fs.cpSync(path.join(packageRoot, part), path.join(root, part), { recursive: true });
@@ -29,8 +30,8 @@ describe('installing from GitHub', () => {
     const modules = path.join(root, 'node_modules');
     fs.symlinkSync(path.join(packageRoot, 'node_modules'), modules, 'junction');
     try {
-      const prepare = spawnSync('npm run prepare', { cwd: root, env: gitEnv, encoding: 'utf8', shell: true });
-      expect(prepare.status, prepare.stdout + prepare.stderr).toBe(0);
+      const prepare = await realExec('npm', ['run', 'prepare'], { cwd: root, env: gitEnv });
+      expect(prepare.code, prepare.stdout + prepare.stderr).toBe(0);
       expect(exists(root, 'dist', 'leftover.js')).toBe(false);
       expect(read(root, 'dist', 'cli.js').startsWith('#!/usr/bin/env node\n')).toBe(true);
       const help = spawnSync(process.execPath, [path.join(root, 'dist', 'cli.js'), '--help'], { cwd: root, encoding: 'utf8' });

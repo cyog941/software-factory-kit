@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectChecks, runDoctor, type DoctorCheck } from '../src/commands/doctor.js';
-import { collectReadiness, type ReadinessCheck } from '../src/core/readiness.js';
-import { git, factoryConfig, packageRoot, preset, read, tempRepo, testContext, write } from './helpers/fakes.js';
+import { collectReadiness, proofOf, type ReadinessCheck } from '../src/core/readiness.js';
+import { git, factoryConfig, packageRoot, preset, read, tempDir, tempRepo, testContext, write } from './helpers/fakes.js';
 
 const presetText = read(packageRoot, 'presets', 'models', `${preset.preset}.yaml`);
 const PACKAGE = `{
@@ -125,6 +125,13 @@ describe('doctor --ci', () => {
     expect(ctx.text()).toContain('.factory/state.json is committed');
   });
 
+  it('finds the line in a file outside the project', () => {
+    const outside = tempDir();
+    write(outside, { 'models.yaml': '# Shared\n\npreset: x\n' });
+    const file = path.join(outside, 'models.yaml');
+    expect(proofOf(tempDir(), file, 'preset')).toBe(`${file}:3`);
+  });
+
   it('only warns about gaps while a person is setting up', async () => {
     const ctx = testContext({ cwd: tempRepo({ 'package.json': PACKAGE }) });
     const checks = await collectChecks(ctx);
@@ -143,6 +150,7 @@ describe('what counts as enforced', () => {
     ['a step that never runs', '      - run: npm test\n        if: false'],
     ['another folder', '      - run: npm test\n        working-directory: web'],
     ['another workspace', '      - run: npm run test --workspace web'],
+    ['another workspace, with options for its script', '      - run: npm test --workspace web -- --bail'],
     ['a comment', '      - run: |\n          # npm test\n          npm ci'],
   ])('does not accept %s', async (_what, steps) => {
     expect(await status(workflow(`      - run: npm ci\n${steps}`))).toBe('FAIL');
@@ -154,6 +162,7 @@ describe('what counts as enforced', () => {
 
   it.each<[string, string]>([
     ['a chain', '      - run: npm ci && CI=1 npm run test -- --bail'],
+    ['options for the script itself', '      - run: npm test -- --filter unit'],
     ['an explicit exit', '      - run: npm test || exit 1'],
     ['a folded script', '      - run: >\n          npm\n          test'],
     ['the command of the script', '      - run: node --test'],
@@ -170,6 +179,12 @@ describe('what counts as enforced', () => {
     });
     expect(reused.CI!.proof).toEqual(['.github/workflows/ci.yml:1']);
     expect(reused['CI runs the checks']!.proof).toEqual(['.github/workflows/reused.yml:5']);
+  });
+
+  it('skips a folder that is named like a workflow', async () => {
+    const folder = { '.github/workflows/old.yml/readme.txt': 'x' };
+    expect(await status({ ...workflow('      - run: npm test'), ...folder })).toBe('PASS');
+    expect((await readiness(folder)).CI!.message).toContain('no workflow found');
   });
 
   it('knows other stacks and other pipelines', async () => {

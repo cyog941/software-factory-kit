@@ -96,7 +96,7 @@ export function createProgram(ctx: Context): Command {
 
   program
     .command('status')
-    .description('show the queue, items, reviews and budget')
+    .description('show the queue, items, reviews, speed and budget')
     .option('--json', 'machine-readable output')
     .action(async (o: { json?: boolean }) => {
       await runStatus(ctx, o);

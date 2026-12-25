@@ -137,6 +137,15 @@ describe('where the speed is shown', () => {
     expect(page).not.toContain(root);
     expect(page).not.toContain(root.replaceAll('\\', '/'));
   });
+
+  it.each(['', '/', 'C:\\', 'C:/'])('leaves the text alone when the home folder is %j', async (home) => {
+    const title = 'Choose a / b on C:\\ or C:/ today';
+    const { root, ctx } = project([run('a', 12, 10, 0, { title })]);
+    await runRetro({ ...ctx, home }, { html: 'week.html' });
+    const page = read(root, 'week.html');
+    expect(page).toContain(title);
+    expect(page).not.toContain('[redacted]');
+  });
 });
 
 describe('report', () => {
@@ -158,6 +167,19 @@ describe('report', () => {
     for (const text of ['+1 (better)', '-6.0 hours (better)', '75% (3 of 4)', '+25 points (worse)', 'Finish or delete', 'One repair', 'Two or more repairs']) expect(html).toContain(text);
     expect(html).toContain('<th scope="row" class="id">b</th><td>Add a thing</td><td>completed</td><td class="num">1</td><td class="num">6.0 hours</td>');
     expect(html.indexOf('class="id">h<')).toBeLessThan(html.indexOf('class="id">g<'));
+  });
+
+  it('does not count a run that a reviewer could not judge as passed', () => {
+    const items = [
+      run('a', 12, 10),
+      blocked('b', 5, { reviews: [review({ verdict: 'BLOCKED' })] }),
+      run('c', 12, 10, 0, { reviews: [review({ verdict: 'BLOCKED' }), review()] }),
+      run('d', 12, 10, 1, { reviews: [review({ verdict: 'BLOCKED' }), review({ verdict: 'REVISE' }), review()] }),
+      blocked('e', 5, { reviews: [review()], visual: { sha: 'a'.repeat(40), verdict: 'BLOCKED', summary: 'x' } }),
+    ];
+    const html = renderReport({ project: 'x', card: card(items), items });
+    const size = (name: string): string | undefined => new RegExp(`>${name}</th><td class="num">(\\d+)<`).exec(html)?.[1];
+    expect(['Passed the first time', 'Could not be judged', 'One repair', 'Two or more repairs'].map(size)).toEqual(['1', '3', '1', '0']);
   });
 
   it('escapes everything that people and agents wrote', () => {

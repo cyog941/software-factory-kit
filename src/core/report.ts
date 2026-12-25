@@ -53,6 +53,7 @@ function table(head: [text: string, numeric?: boolean][], rows: string[], empty:
   return `<div class="panel"><table><thead><tr>${head.map(([text, numeric]) => `<th scope="col"${numeric ? ' class="num"' : ''}>${e(text)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
+const wasUnjudged = (item: FactoryItem): boolean => item.visual?.verdict === 'BLOCKED' || item.reviews.some((r) => r.verdict === 'BLOCKED');
 const lastChange = (item: FactoryItem): string => item.history.at(-1)?.at ?? item.updatedAt;
 
 /** One file without scripts or outside resources, so it can be mailed, attached or hosted anywhere. */
@@ -66,7 +67,8 @@ export function renderReport(input: { project: string; card: Scorecard; items: F
 
   const reviewed = items.filter((item) => item.reviews.length > 0);
   const buckets = [
-    ['Passed the first time', reviewed.filter((i) => repairsOf(i) === 0).length],
+    ['Passed the first time', reviewed.filter((i) => repairsOf(i) === 0 && !wasUnjudged(i)).length],
+    ['Could not be judged', reviewed.filter((i) => repairsOf(i) === 0 && wasUnjudged(i)).length],
     ['One repair', reviewed.filter((i) => repairsOf(i) === 1).length],
     ['Two or more repairs', reviewed.filter((i) => repairsOf(i) > 1).length],
   ] as const;

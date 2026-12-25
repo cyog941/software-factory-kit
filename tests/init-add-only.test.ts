@@ -115,6 +115,25 @@ describe('init --plan', () => {
     expect(snapshot(root)).toEqual(before);
   });
 
+  it('lists an existing T3 Code note as skipped, and as replaced only when --force changes it', async () => {
+    const { root, ctx } = setup();
+    const note = '.factory/t3-code.md';
+    const plan = async (force: boolean) => {
+      ctx.lines.length = 0;
+      const { written, kept } = await runInit(ctx, { plan: true, force });
+      const line = ctx.lines.filter((l) => l.endsWith(` ${note}`)).map((l) => l.trim().split(/\s+/)[0]);
+      return { written: written.includes(note), kept: kept.includes(note), line };
+    };
+    const skipped = { written: false, kept: true, line: ['skip'] };
+    await runInit(ctx, { yes: true });
+    expect(await plan(false)).toEqual(skipped);
+    expect(await plan(true)).toEqual(skipped);
+    write(root, { [note]: 'old note' });
+    expect(await plan(false)).toEqual(skipped);
+    expect(await plan(true)).toEqual({ written: true, kept: false, line: ['replace'] });
+    expect(read(root, note)).toBe('old note');
+  });
+
   it('asks nothing, also at a terminal', async () => {
     const root = tempRepo();
     prompts.inject([new Error('asked')]);

@@ -36,7 +36,7 @@ class Source {
   }
 
   static read(root: string, file: string): Source | undefined {
-    const text = readIfExists(path.join(root, file));
+    const text = readIfExists(path.resolve(root, file));
     return text === undefined ? undefined : new Source(file, text);
   }
 
@@ -82,7 +82,8 @@ const NPM_ALIASES: Record<string, string> = { test: 'test', t: 'test', tst: 'tes
 /** The package script that a command line runs in the root of the project, whether or not it exists. */
 function scriptOf(command: string, scripts: Scripts): string | undefined {
   const [manager = '', ...rest] = command.split(/\s+/);
-  if (!/^(npm|pnpm|yarn|bun)$/.test(manager) || rest.some((word) => ELSEWHERE.test(word))) return undefined;
+  const own = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest;
+  if (!/^(npm|pnpm|yarn|bun)$/.test(manager) || own.some((word) => ELSEWHERE.test(word))) return undefined;
   const [first = '', second] = rest.filter((word) => !word.startsWith('-'));
   if (first === 'run' || first === 'run-script') return second !== undefined && /^[\w:.-]+$/.test(second) && !/\.[cm]?[jt]sx?$/.test(second) ? second : undefined;
   if (manager === 'npm') return NPM_ALIASES[first];
@@ -175,7 +176,7 @@ function otherCommands(source: Source): CiCommand[] {
 
 function readPipeline(root: string): Pipeline | undefined {
   const folder = path.join(root, '.github', 'workflows');
-  const workflows = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => /\.ya?ml$/.test(f)).sort().map((f) => `.github/workflows/${f}`) : [];
+  const workflows = fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => /\.ya?ml$/.test(f) && isFile(path.join(folder, f))).sort().map((f) => `.github/workflows/${f}`) : [];
   const files = [...workflows, ...OTHER_PIPELINES.filter((f) => isFile(path.join(root, f)))];
   if (files.length === 0) return undefined;
   const pipeline: Pipeline = { commands: [], problems: [] };

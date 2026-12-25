@@ -226,7 +226,7 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
   };
   // The example only appears with the folder itself, so deleting it is permanent.
   const specs = path.relative(root, path.resolve(root, config.tracker.local.path)).split(path.sep).join('/') || '.';
-  const firstSpecs = !fs.existsSync(path.join(root, specs));
+  const firstSpecs = !fs.existsSync(path.resolve(root, specs));
   const keepers = SPEC_FOLDERS.map((folder) => `${specs}/${folder}/.gitkeep`);
   const harnesses = options.harnesses ?? config.harness.enabled;
   if (!options.allowExternal) {
@@ -258,16 +258,17 @@ export async function runInit(ctx: Context, options: InitOptions = {}): Promise<
     ...(extendsIgnore ? [['.gitignore', `${ignored ?? ''}${!ignored || ignored.endsWith('\n') ? '' : '\n'}# Software Factory runtime state\n.factory/\n`] as const] : []),
   ];
   const changesAgents = agents === undefined ? !taken('AGENTS.md') : options.force === true && inspectSnippet(agents) !== 'current';
-  const notes = reports.flatMap((r) => (r.note && (options.force || !isTaken(r.note)) ? [inProject(r.note)] : []));
+  const notes = (changed: boolean): string[] => reports.flatMap((r) => (r.note && r.noteChanged === changed ? [inProject(r.note)] : []));
   const written = [
     ...writes.map(([file]) => file),
     ...(changesAgents ? ['AGENTS.md'] : []),
     ...skills.filter((s) => s.method).flatMap((s) => addedPaths(ctx, s)).map(inProject),
-    ...notes,
+    ...notes(true),
   ];
   const kept = [
     ...[...Object.keys(files), ...additions.map(([file]) => file), '.gitignore', 'AGENTS.md'].filter((file) => taken(file) && !written.includes(file)),
     ...skills.filter((s) => !s.method).map((s) => inProject(s.path)),
+    ...notes(false),
   ];
   const replaced = new Set(written.filter(taken));
 

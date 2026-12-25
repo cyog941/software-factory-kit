@@ -42,7 +42,7 @@ export async function runRetro(ctx: Context, options: RetroOptions = {}): Promis
   const report = page ?? path.join(store.paths.retros, `${until.toISOString().slice(0, 10)}.html`);
   if (options.html) {
     // A page for others must not show credentials, nor where things are on this machine.
-    const places = [root, ctx.home].flatMap((dir) => [dir, dir.replaceAll('\\', '/')]);
+    const places = [root, ctx.home].filter((dir) => !/^([a-z]:)?[\\/]*$/i.test(dir)).flatMap((dir) => [dir, dir.replaceAll('\\', '/')]);
     const [shared, items] = redactAll([card, store.items()] as const, ctx.env, places);
     writeFileAtomic(report, renderReport({ project: config.project.name, card: shared, items }));
   }

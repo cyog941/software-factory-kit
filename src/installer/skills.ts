@@ -42,6 +42,8 @@ export interface InstallReport {
   name: string;
   dirs: { dir: string; results: SkillResult[] }[];
   note?: string;
+  /** The note is new or its text changes. */
+  noteChanged?: boolean;
 }
 
 /** Marks a copied skill as ours and records its content, so local edits are never overwritten. */
@@ -178,11 +180,11 @@ export function installSkills(ctx: Context, options: InstallOptions & { symlink?
       }
       return { dir, results };
     });
-    return { harness: id, name: definition.name, dirs, ...(id === 't3' ? { note: writeT3Note(base, options) } : {}) };
+    return { harness: id, name: definition.name, dirs, ...(id === 't3' ? writeT3Note(base, options) : {}) };
   });
 }
 
-function writeT3Note(base: string, { scope, addOnly, dryRun }: InstallOptions): string {
+function writeT3Note(base: string, { scope, addOnly, dryRun }: InstallOptions): Required<Pick<InstallReport, 'note' | 'noteChanged'>> {
   const file = scope === 'user' ? path.join(base, '.software-factory', 't3-code.md') : path.join(base, '.factory', 't3-code.md');
   const text = `# Software Factory in T3 Code
 
@@ -205,8 +207,9 @@ for each independent review. If your providers have custom names, map them by mo
         google: antigravity
         deepseek: deepseek-harness
 `;
-  if (!dryRun && !(addOnly && isTaken(file)) && readIfExists(file) !== text) writeFileAtomic(file, text);
-  return file;
+  const noteChanged = !(addOnly && isTaken(file)) && readIfExists(file) !== text;
+  if (noteChanged && !dryRun) writeFileAtomic(file, text);
+  return { note: file, noteChanged };
 }
 
 /** Every path that a result adds: the files of a copy, or the link itself. */

@@ -18,6 +18,7 @@ describe('command line', () => {
   it('lists every command', async () => {
     const { text } = await run(tempDir(), '--help');
     for (const name of ['init', 'install', 'doctor', 'run', 'status', 'budget', 'demo', 'retro', 'report']) expect(text).toMatch(new RegExp(`^  ${name} `, 'm'));
+    expect(text).toMatch(/^ {2}status .*speed/m);
   });
 
   it('prints the package version', async () => {

@@ -109,6 +109,17 @@ describe('init --yes', () => {
     expect(fs.readdirSync(outside).length + fs.readdirSync(parent).length).toBeGreaterThan(2);
   });
 
+  it('adds no example to specs that already exist outside the project', async () => {
+    const specs = path.join(tempDir(), 'specs');
+    fs.mkdirSync(specs);
+    // On Windows this form counts as another drive, so the path stays absolute.
+    const settings = { tracker: { provider: 'local', local: { path: path.toNamespacedPath(specs) } } };
+    const root = tempRepo({ 'factory.yaml': JSON.stringify({ version: 1, project: { name: 'x' }, ...settings }) });
+    const { written } = await runInit(testContext({ cwd: root }), { plan: true, allowExternal: true });
+    expect(written.filter((file) => file.endsWith('example-form-retry.md'))).toEqual([]);
+    expect(written.filter((file) => file.endsWith('inbox/.gitkeep'))).toHaveLength(1);
+  });
+
   it('does not install skills through a link that leaves the project', async () => {
     const root = tempRepo();
     const outside = tempDir();
