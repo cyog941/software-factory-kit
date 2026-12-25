@@ -15,7 +15,7 @@ sfactory retro --since 7d
 
 This reads the git history and the factory's own records, and writes:
 
-- `.factory/retros/<date>.md`: scorecard and proposals for the period;
+- `.factory/retros/<date>.md`: speed week over week, scorecard and proposals for the period. `sfactory report` writes the same as one HTML page to share;
 - `.factory/failure-modes.md`: what reviewers keep finding. The table between the markers is generated. Notes outside the markers are kept.
 
 Without the command, collect the same facts by hand. See [weekly review](references/weekly-review.md#collect-the-facts-by-hand).

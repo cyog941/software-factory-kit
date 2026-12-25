@@ -16,6 +16,15 @@ for the rules and commands, and \`factory.yaml\` for the settings.
 - Pull requests say what changed, why, and the evidence. No model names, signatures or comment walls.
 ${END}`;
 
+/** Whether the marked block is there, complete and what this version would write. */
+export function inspectSnippet(text: string): 'absent' | 'broken' | 'stale' | 'current' {
+  const start = text.indexOf(START);
+  const end = text.indexOf(END);
+  if (start < 0 && end < 0) return 'absent';
+  if (start < 0 || end < start) return 'broken';
+  return text.slice(start, end + END.length).replace(/\r\n/g, '\n') === SNIPPET ? 'current' : 'stale';
+}
+
 export type SnippetResult = 'created' | 'added' | 'updated' | 'unchanged';
 
 /** Adds or refreshes one marked block in AGENTS.md. Everything outside the markers is untouched. */

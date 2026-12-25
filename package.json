@@ -40,13 +40,13 @@
     "templates"
   ],
   "scripts": {
-    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepack": "npm run build",
+    "prepare": "npm run build",
     "assets": "node scripts/render-assets.mjs"
   },
   "publishConfig": {

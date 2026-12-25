@@ -6,8 +6,19 @@ Changes to the command, the skills and the model preset are listed separately, b
 
 ## [Unreleased]
 
+### Added
+
+- `npx --yes github:cyog941/software-factory-kit` works without a release on npm. The package builds itself when it is installed from GitHub.
+- `sfactory init --plan` lists every file that would be added or skipped, and writes nothing.
+- `sfactory doctor` checks how ready the repository is: project checks, CI, git hooks, `AGENTS.md` and runtime state. Each result names the file and line that proves it.
+- Speed week over week in `sfactory status` and `sfactory retro`: shipped items, time to land and the share of runs that needed a repair.
+- `sfactory report` and `sfactory retro --html` write one self-contained HTML page to share.
+
 ### Changed
 
+- `sfactory init` only adds files. An existing `AGENTS.md` or `.gitignore` is no longer extended, and outdated copies of skills are no longer refreshed. `sfactory install` does both on request, and `--force` still replaces the factory files.
+- `sfactory init` proposes GitHub Issues when the remote is on GitHub and `gh` is signed in. Otherwise it stays with local specs.
+- `sfactory doctor --ci` checks the repository it runs in, not only the package, and fails on gaps and drift.
 - Pull requests opened by `sfactory` now carry a short description with the outcome and the evidence for the commit. The full receipt, with models and history, stays in `.factory/receipts/`.
 - The clutter check asks why a change over 400 lines is not split, and asks for approval above 800 lines.
 - Builder, repair and review prompts ask for fewer code comments and for fixes instead of comments that explain workarounds.

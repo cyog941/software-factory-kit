@@ -1,6 +1,7 @@
 import pc from '../util/color.js';
 import type { Context } from '../context.js';
 import { UsageLedger, handoffAdvice, reviewsUsed } from '../core/budget.js';
+import { measureSpeed, speedRows } from '../core/speed.js';
 import { ITEM_STATES, type FactoryItem, type ItemState } from '../core/state.js';
 import { Store } from '../core/store.js';
 import { createTracker } from '../trackers/index.js';
@@ -33,8 +34,9 @@ export async function runStatus(ctx: Context, options: { json?: boolean } = {}):
     queueError = messageOf(error);
   }
 
+  const speed = measureSpeed(items, ctx.now());
   if (options.json) {
-    ctx.out.log(JSON.stringify({ queue, ...(queueError ? { queueError } : {}), items, budget: plans, pendingSync: store.pendingSync }, null, 2));
+    ctx.out.log(JSON.stringify({ queue, ...(queueError ? { queueError } : {}), items, speed, budget: plans, pendingSync: store.pendingSync }, null, 2));
     return items;
   }
   ctx.out.log(`Queue (${config.tracker.provider})`);
@@ -62,6 +64,8 @@ export async function runStatus(ctx: Context, options: { json?: boolean } = {}):
     );
   }
   if (store.pendingSync.length > 0) ctx.out.log(`\nWARN ${store.pendingSync.length} tracker update(s) are waiting to be sent.`);
+  ctx.out.log('\nSpeed');
+  ctx.out.log(table(speedRows(speed)));
   ctx.out.log('\nBudget');
   ctx.out.log(plans.length === 0 ? '  no plans configured' : renderBudget(plans, config.budget.plan_usage_threshold * 100));
   return items;

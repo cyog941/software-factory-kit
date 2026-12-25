@@ -17,7 +17,7 @@ async function run(cwd: string, ...args: string[]) {
 describe('command line', () => {
   it('lists every command', async () => {
     const { text } = await run(tempDir(), '--help');
-    for (const name of ['init', 'install', 'doctor', 'run', 'status', 'budget', 'demo', 'retro']) expect(text).toMatch(new RegExp(`^  ${name} `, 'm'));
+    for (const name of ['init', 'install', 'doctor', 'run', 'status', 'budget', 'demo', 'retro', 'report']) expect(text).toMatch(new RegExp(`^  ${name} `, 'm'));
   });
 
   it('prints the package version', async () => {
@@ -44,6 +44,9 @@ describe('command line', () => {
     expect((await run(root, 'status')).text).toContain('Queue (local)');
     expect((await run(root, 'run', '--dry-run')).text).toContain('Nothing is ready');
     expect((await run(root, 'retro', '--since', '2w')).text).toContain('Break rate');
+    expect((await run(root, 'retro', '--html', 'week.html')).text).toContain('week.html');
+    expect((await run(root, 'report', '--html', 'report.html')).text).toContain('report.html');
+    expect([exists(root, 'week.html'), exists(root, 'report.html')]).toEqual([true, true]);
     expect((await run(root, 'doctor', '--json')).text).toContain('"checks"');
     expect(exists(root, 'AGENTS.md')).toBe(true);
   });
@@ -51,6 +54,7 @@ describe('command line', () => {
   it('turns a failed doctor into an exit code', async () => {
     const root = tempRepo({ 'factory.yaml': 'version: 2\n' });
     expect((await run(root, 'doctor')).exitCode).toBe(1);
+    expect((await run(root, 'doctor', '--ci')).exitCode).toBe(1);
     expect((await run(root, 'status')).error?.message).toContain('factory.yaml');
   });
 });

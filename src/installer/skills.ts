@@ -5,7 +5,7 @@ import type { HarnessId } from '../config/factory-schema.js';
 import type { Context } from '../context.js';
 import { HARNESS_DEFINITIONS } from '../detect/harnesses.js';
 import { FactoryError } from '../util/errors.js';
-import { isDirectory, readIfExists, removeDir, writeFileAtomic } from '../util/fs.js';
+import { isDirectory, isTaken, readIfExists, removeDir, writeFileAtomic } from '../util/fs.js';
 import { packageVersion } from '../util/package.js';
 
 export const SKILLS = [
@@ -23,12 +23,16 @@ export interface InstallOptions {
   root: string;
   /** Copy instead of linking. */
   copy?: boolean;
+  /** Leave everything that exists as it is, also outdated copies of this package. */
+  addOnly?: boolean;
+  /** Report what would happen and write nothing. */
+  dryRun?: boolean;
 }
 
 export interface SkillResult {
   skill: SkillName;
   path: string;
-  status: 'installed' | 'updated' | 'unchanged' | 'conflict';
+  status: 'installed' | 'updated' | 'unchanged' | 'kept' | 'conflict';
   method?: LinkMethod;
   detail?: string;
 }
@@ -91,10 +95,12 @@ export function linkDir(
 /** The npx cache is temporary, so links into it would break after the next cleanup. */
 export const isTemporaryInstall = (packageRoot: string): boolean => packageRoot.split(/[\\/]/).includes('_npx');
 
+const OUTDATED = 'from another version; run "sfactory install" to refresh it';
+
 function installSkill(
   source: string,
   target: string,
-  options: { copy: boolean; platform: NodeJS.Platform; version: string; symlink?: Symlink },
+  options: { copy: boolean; addOnly: boolean; dryRun: boolean; platform: NodeJS.Platform; version: string; symlink?: Symlink },
 ): Pick<SkillResult, 'status' | 'method' | 'detail'> {
   const existing = fs.lstatSync(target, { throwIfNoEntry: false });
   let status: SkillResult['status'] = 'installed';
@@ -105,7 +111,8 @@ function installSkill(
     // Replace dead links and links to another copy of this package. Anything else is the user's.
     const ours = destination === undefined || isOurSkillSource(destination, path.basename(source));
     if (!ours) return { status: 'conflict', detail: `already links to ${destination}` };
-    fs.unlinkSync(target);
+    if (options.addOnly) return { status: 'kept', detail: OUTDATED };
+    if (!options.dryRun) fs.unlinkSync(target);
     status = 'updated';
   } else if (existing) {
     const manifest = readIfExists(path.join(target, MANIFEST));
@@ -114,10 +121,12 @@ function installSkill(
     const current = hashDir(target);
     if (current !== recorded) return { status: 'conflict', detail: 'the installed copy was edited' };
     if (current === hashDir(source) && options.copy) return { status: 'unchanged' };
-    removeDir(target);
+    if (options.addOnly) return { status: 'kept', detail: OUTDATED };
+    if (!options.dryRun) removeDir(target);
     status = 'updated';
   }
 
+  if (options.dryRun) return { status, method: options.copy ? 'copy' : 'symlink' };
   fs.mkdirSync(path.dirname(target), { recursive: true });
   if (options.copy) {
     copySkill(source, target, options.version);
@@ -146,6 +155,8 @@ export function installSkills(ctx: Context, options: InstallOptions & { symlink?
   }
   const settings = {
     copy: options.copy === true || isTemporaryInstall(ctx.packageRoot),
+    addOnly: options.addOnly === true,
+    dryRun: options.dryRun === true,
     platform: ctx.platform,
     version: packageVersion(ctx.packageRoot),
     ...(options.symlink ? { symlink: options.symlink } : {}),
@@ -167,11 +178,11 @@ export function installSkills(ctx: Context, options: InstallOptions & { symlink?
       }
       return { dir, results };
     });
-    return { harness: id, name: definition.name, dirs, ...(id === 't3' ? { note: writeT3Note(base, options.scope) } : {}) };
+    return { harness: id, name: definition.name, dirs, ...(id === 't3' ? { note: writeT3Note(base, options) } : {}) };
   });
 }
 
-function writeT3Note(base: string, scope: InstallScope): string {
+function writeT3Note(base: string, { scope, addOnly, dryRun }: InstallOptions): string {
   const file = scope === 'user' ? path.join(base, '.software-factory', 't3-code.md') : path.join(base, '.factory', 't3-code.md');
   const text = `# Software Factory in T3 Code
 
@@ -194,8 +205,16 @@ for each independent review. If your providers have custom names, map them by mo
         google: antigravity
         deepseek: deepseek-harness
 `;
-  if (readIfExists(file) !== text) writeFileAtomic(file, text);
+  if (!dryRun && !(addOnly && isTaken(file)) && readIfExists(file) !== text) writeFileAtomic(file, text);
   return file;
+}
+
+/** Every path that a result adds: the files of a copy, or the link itself. */
+export function addedPaths(ctx: Context, result: SkillResult): string[] {
+  if (result.method !== 'copy') return [result.path];
+  const source = path.join(ctx.packageRoot, 'skills', result.skill);
+  const files = (fs.readdirSync(source, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(source, f)).isFile());
+  return [...files.sort(), MANIFEST].map((f) => path.join(result.path, f));
 }
 
 /** Whether every skill is readable in a folder. Used by doctor. */
