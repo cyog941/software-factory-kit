@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 486" width="960" height="486" role="img" aria-labelledby="title desc">
+  <title id="title">How a change moves through the factory</title>
+  <desc id="desc">Plan, then build and run your checks, then a review by another model family. If it passes, user interface work gets a visual check. Then you approve, and the change is merged and learned from. When a review says no or a visual check fails, the change is fixed, your checks run again, and it goes back to review. A weekly retro feeds at most three proposals back into the plan.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+    .card { fill: #1A2129; stroke: #46525E; stroke-width: 2; }
+    .name { font-size: 25px; font-weight: 650; fill: #EEF2F5; }
+    .sub { font-size: 19px; fill: #AAB5C0; }
+    .you .card { fill: #EEF2F5; stroke: #EEF2F5; }
+    .you .name { fill: #1B222A; }
+    .you .sub { fill: #46525E; }
+    .note { font-size: 19px; font-weight: 600; }
+    .path { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+    .flow { stroke: #8C99A6; }
+    .good { stroke: #3FCF97; }
+    .bad { stroke: #FF7B72; }
+    .retro { stroke-dasharray: 3 7; stroke-linecap: round; }
+  </style>
+
+  <g transform="translate(2 2)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">Plan</text>
+    <text class="sub" x="18" y="68">from a spec</text>
+    <text class="sub" x="18" y="92">or an issue</text>
+  </g>
+  <g transform="translate(254 2)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">Build</text>
+    <text class="sub" x="18" y="68">then run</text>
+    <text class="sub" x="18" y="92">your checks</text>
+  </g>
+  <g transform="translate(506 2)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">Review</text>
+    <text class="sub" x="18" y="68">by another</text>
+    <text class="sub" x="18" y="92">model family</text>
+  </g>
+  <g transform="translate(758 2)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">Visual check</text>
+    <text class="sub" x="18" y="68">for user</text>
+    <text class="sub" x="18" y="92">interface work</text>
+  </g>
+  <g transform="translate(506 214)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">Fix</text>
+    <text class="sub" x="18" y="68">then run</text>
+    <text class="sub" x="18" y="92">your checks</text>
+  </g>
+  <g class="you" transform="translate(758 372)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">You approve</text>
+    <text class="sub" x="18" y="68">one exact</text>
+    <text class="sub" x="18" y="92">commit</text>
+  </g>
+  <g transform="translate(506 372)">
+    <rect class="card" width="200" height="112" rx="12"/>
+    <text class="name" x="18" y="38">Merge</text>
+    <text class="sub" x="18" y="68">then learn from</text>
+    <text class="sub" x="18" y="92">what broke</text>
+  </g>
+
+  <g class="path flow">
+    <path d="M210 58h34M237 50.5l8 7.5-8 7.5"/>
+    <path d="M462 58h34M489 50.5l8 7.5-8 7.5"/>
+    <path d="M660 206V123M652.5 130l7.5-8 7.5 8"/>
+    <path d="M750 428h-34M723 420.5l-8 7.5 8 7.5"/>
+    <path class="retro" d="M498 428H114a12 12 0 0 1-12-12V128"/>
+    <path d="M94.5 130l7.5-8 7.5 8"/>
+  </g>
+  <g class="path good">
+    <path d="M714 58h34M741 50.5l8 7.5-8 7.5"/>
+    <path d="M894 122v241M886.5 356l7.5 8 7.5-8"/>
+  </g>
+  <g class="path bad">
+    <path d="M572 122v83M564.5 198l7.5 8 7.5-8"/>
+    <path d="M822 122v136a12 12 0 0 1-12 12h-94M723 262.5l-8 7.5 8 7.5"/>
+  </g>
+
+  <rect x="506" y="144" width="132" height="34" rx="4" fill="#D0353B"/>
+  <text x="572" y="167" text-anchor="middle" font-size="18" font-weight="700" fill="#FFFFFF">AI SAID NO</text>
+  <g class="note">
+    <text x="731" y="42" text-anchor="middle" fill="#3FCF97">pass</text>
+    <text x="907" y="250" fill="#3FCF97">pass</text>
+    <text x="764" y="259" text-anchor="middle" fill="#FF7B72">no</text>
+    <text x="675" y="167" fill="#AAB5C0">review again</text>
+  </g>
+  <text class="name" x="126" y="258">Weekly retro</text>
+  <text class="sub" x="126" y="286">at most 3 proposals</text>
+</svg>

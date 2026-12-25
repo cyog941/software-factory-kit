@@ -25,6 +25,8 @@ Changes to the command, the skills and the model preset are listed separately, b
 
 ### Documentation
 
+- Redesigned the GitHub page: an animated `sfactory demo`, a diagram for light and dark themes and a README of about half the length.
+- Moved the model table and the budget tiers from the README to [docs/models.md](docs/models.md#budget-tiers).
 - Added [pull request rules](skills/software-factory/references/pull-requests.md) and [running the factory continuously](skills/software-factory/references/operations.md): clean pull requests, corrections as code, work-in-progress caps, risk-scaled review, size bands, the merge queue, machine hygiene and outcome-based weekly measures.
 - Updated the Grok Bot team pack, setup prompt and contributing guide to match.
 - Added a [Grok Bot quick start](docs/grok-bot.md) and a [seven-bot team pack](templates/grok-bot/) with a setup prompt.

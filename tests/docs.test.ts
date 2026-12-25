@@ -9,6 +9,7 @@ import { createContext } from '../src/context.js';
 import { packageRoot, preset, read } from './helpers/fakes.js';
 
 const readme = read(packageRoot, 'README.md').replace(/\r\n/g, '\n');
+const models = read(packageRoot, 'docs', 'models.md').replace(/\r\n/g, '\n');
 const asset = (name: string): string => path.join(packageRoot, 'assets', name);
 
 describe('README', () => {
@@ -21,7 +22,9 @@ describe('README', () => {
     const shown = /```text\n( {2}SOFTWARE FACTORY[\s\S]*?)```/.exec(readme)?.[1];
     expect(normalize(shown ?? '')).toBe(normalize(lines.join('\n')));
   });
+});
 
+describe('docs/models.md', () => {
   it('shows the models of the current preset', () => {
     for (const slot of REQUIRED_SLOTS) {
       const cells = TIERS.map((tier) => {
@@ -29,9 +32,9 @@ describe('README', () => {
         const models = route.candidates.map((c) => `${preset.models[c.model]!.name} (${c.effort ?? preset.models[c.model]!.defaultEffort})`);
         return models.join(' → ') + (route.humanReview ? ' + **you**' : '');
       });
-      expect(readme).toContain(`| \`${slot}\` | ${cells.join(' | ')} |`);
+      expect(models).toContain(`| \`${slot}\` | ${cells.join(' | ')} |`);
     }
-    expect(readme).toContain(`verified on ${preset.verifiedAt}`);
+    expect(models).toContain(`verified on ${preset.verifiedAt}`);
   });
 });
 
@@ -44,7 +47,7 @@ describe('docs/configuration.md', () => {
 });
 
 describe('artwork', () => {
-  it.each(['hero-banner.svg', 'social-preview.svg'])('%s loads nothing from outside', (name) => {
+  it.each(fs.readdirSync(path.join(packageRoot, 'assets')).filter((name) => name.endsWith('.svg')))('%s loads nothing from outside', (name) => {
     expect(read(asset(name)).replace('http://www.w3.org/2000/svg', '')).not.toMatch(/https?:|data:|@import|@font-face|<image|<script/i);
   });
 

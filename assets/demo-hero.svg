@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 708" width="1120" height="708" role="img" aria-labelledby="title desc">
+  <title id="title">sfactory demo in a terminal</title>
+  <desc id="desc">An agent builds a change and its tests pass. A reviewer from another model family answers "AI said no": a lost response creates a duplicate record. The builder fixes it and adds a regression test. The second review passes. The change is ready for approval, and nothing was merged.</desc>
+  <style>
+    /* Without animation, everything below is the finished run. The animation starts and ends on that same frame. */
+    text { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 21px; fill: #E9EDF1; }
+    .step { font-weight: 700; }
+    .dim { fill: #9DA9B5; }
+    .sha { fill: #79C7E3; }
+    .good { fill: #3FCF97; }
+    .bad { fill: #FF7B72; }
+    .cover { fill: #141A21; transform: scaleX(0); transform-box: fill-box; transform-origin: right; }
+    .cursor { fill: #E9EDF1; opacity: 0; }
+    .stamp { transform-box: fill-box; transform-origin: center; }
+
+    .cover, .cursor, .a { animation: 20s linear 3 both; }
+    .cover { animation-name: type; }
+    .cursor { animation-name: cursor; }
+    .plan { animation-name: plan; }
+    .build { animation-name: build; }
+    .built { animation-name: built; }
+    .review { animation-name: review; }
+    .probe { animation-name: probe; }
+    .no { animation-name: no; }
+    .stamp { animation-name: stamp; }
+    .why { animation-name: why; }
+    .fix { animation-name: fix; }
+    .fixed { animation-name: fixed; }
+    .again { animation-name: again; }
+    .pass { animation-name: pass; }
+    .ready { animation-name: ready; }
+    .yours { animation-name: yours; }
+
+    @keyframes type {
+      0%, 7.9% { transform: scaleX(0); }
+      8% { transform: scaleX(1); }
+      10% { transform: scaleX(1); animation-timing-function: steps(50, end); }
+      18%, 100% { transform: scaleX(0); }
+    }
+    @keyframes cursor {
+      0%, 7.9% { transform: translateX(0); opacity: 0; }
+      8% { transform: translateX(0); opacity: 1; }
+      10% { transform: translateX(0); opacity: 1; animation-timing-function: steps(50, end); }
+      18%, 20.9% { transform: translateX(600px); opacity: 1; }
+      21%, 100% { transform: translateX(600px); opacity: 0; }
+    }
+    @keyframes plan   { 0%, 7% { opacity: 1; } 8%, 21% { opacity: 0; } 22%, 100% { opacity: 1; } }
+    @keyframes build  { 0%, 7% { opacity: 1; } 8%, 27% { opacity: 0; } 28%, 100% { opacity: 1; } }
+    @keyframes built  { 0%, 7% { opacity: 1; } 8%, 32% { opacity: 0; } 33%, 100% { opacity: 1; } }
+    @keyframes review { 0%, 7% { opacity: 1; } 8%, 38% { opacity: 0; } 39%, 100% { opacity: 1; } }
+    @keyframes probe  { 0%, 7% { opacity: 1; } 8%, 43% { opacity: 0; } 44%, 100% { opacity: 1; } }
+    @keyframes no     { 0%, 7% { opacity: 1; } 8%, 47% { opacity: 0; } 48%, 100% { opacity: 1; } }
+    @keyframes stamp {
+      0%, 7% { opacity: 1; transform: scale(1); }
+      8%, 47% { opacity: 0; transform: scale(1.7); }
+      48% { opacity: 1; transform: scale(.96); }
+      49%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes why    { 0%, 7% { opacity: 1; } 8%, 50% { opacity: 0; } 51%, 100% { opacity: 1; } }
+    @keyframes fix    { 0%, 7% { opacity: 1; } 8%, 62% { opacity: 0; } 63%, 100% { opacity: 1; } }
+    @keyframes fixed  { 0%, 7% { opacity: 1; } 8%, 66% { opacity: 0; } 67%, 100% { opacity: 1; } }
+    @keyframes again  { 0%, 7% { opacity: 1; } 8%, 71% { opacity: 0; } 72%, 100% { opacity: 1; } }
+    @keyframes pass   { 0%, 7% { opacity: 1; } 8%, 75% { opacity: 0; } 76%, 100% { opacity: 1; } }
+    @keyframes ready  { 0%, 7% { opacity: 1; } 8%, 80% { opacity: 0; } 81%, 100% { opacity: 1; } }
+    @keyframes yours  { 0%, 7% { opacity: 1; } 8%, 83% { opacity: 0; } 84%, 100% { opacity: 1; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .cover, .cursor, .a { animation: none; }
+    }
+  </style>
+
+  <!-- Window -->
+  <rect x="1" y="1" width="1118" height="706" rx="14" fill="#141A21" stroke="#3B4652" stroke-width="2"/>
+  <path d="M2 50V15a13 13 0 0 1 13-13h1090a13 13 0 0 1 13 13v35z" fill="#1D252E"/>
+  <g fill="#4A5663"><circle cx="30" cy="26" r="7"/><circle cx="54" cy="26" r="7"/><circle cx="78" cy="26" r="7"/></g>
+  <text class="dim" x="560" y="33" text-anchor="middle">sfactory demo</text>
+
+  <!-- The belt: amber while work is open, red at the rejection, green once it is verified -->
+  <rect x="2" y="50" width="1116" height="5" fill="#2A343F"/>
+  <g fill="#F0A92E">
+    <rect class="a plan" x="2" y="50" width="182" height="5"/>
+    <rect class="a build" x="188.8" y="50" width="182" height="5"/>
+    <rect class="a no" x="375.6" y="50" width="182" height="5" fill="#E5484D"/>
+    <rect class="a fix" x="562.4" y="50" width="182" height="5"/>
+    <rect class="a pass" x="749.2" y="50" width="182" height="5" fill="#3FCF97"/>
+    <rect class="a ready" x="936" y="50" width="182" height="5" fill="#3FCF97"/>
+  </g>
+
+  <text class="dim" x="40" y="106">$</text>
+  <text x="66" y="106" textLength="600">npx --yes github:cyog941/software-factory-kit demo</text>
+  <rect class="cover" x="66" y="84" width="604" height="30"/>
+  <rect class="cursor" x="67" y="87" width="11" height="24"/>
+
+  <g class="a plan">
+    <text class="step" x="40" y="160">PLAN</text>
+    <text x="164" y="160">Retry a failed save</text>
+    <text class="dim" x="164" y="192">3 acceptance checks, isolated worktree, branch factory/retry-failed-save</text>
+  </g>
+
+  <g class="a build">
+    <text class="step" x="40" y="242">BUILD</text>
+    <text x="164" y="242"><tspan class="sha">860f0eb</tspan> feat: retry a failed save</text>
+  </g>
+  <text class="a built" x="164" y="274">project tests<tspan class="good" x="352">2 passed, 0 failed</tspan></text>
+
+  <g class="a review">
+    <text class="step" x="40" y="324">REVIEW</text>
+    <text class="dim" x="164" y="356">scripted-reviewer, family "south", on <tspan class="sha">860f0eb</tspan></text>
+  </g>
+  <text class="a probe" x="164" y="388">its own tests<tspan class="bad" x="352">1 passed, 1 failed</tspan></text>
+  <g class="a stamp">
+    <rect x="164" y="301" width="152" height="31" rx="3" fill="#D93A40"/>
+    <text x="240" y="324" text-anchor="middle" font-weight="700" style="fill:#FFFFFF">AI SAID NO</text>
+  </g>
+  <text class="a why" x="164" y="420"><tspan class="bad">blocker</tspan>: A lost response creates a duplicate record (save-form.js:4)</text>
+
+  <g class="a fix">
+    <text class="step" x="40" y="470">FIX</text>
+    <text x="164" y="470"><tspan class="sha">46c2406</tspan> fix: reuse one request id across retries</text>
+  </g>
+  <text class="a fixed" x="164" y="502">project tests<tspan class="good" x="352">3 passed, 0 failed</tspan> (the finding is now a regression test)</text>
+
+  <text class="a again step" x="40" y="552">REVIEW</text>
+  <g class="a pass">
+    <text class="step good" x="164" y="552">PASS</text>
+    <text x="164" y="584">its own tests<tspan class="good" x="352">2 passed, 0 failed</tspan></text>
+  </g>
+
+  <g class="a ready">
+    <text class="step" x="40" y="634">READY</text>
+    <text class="good" x="164" y="634">ready_for_approval</text>
+  </g>
+  <text class="a yours" x="164" y="666">Nothing was merged. That decision is yours.</text>
+</svg>
