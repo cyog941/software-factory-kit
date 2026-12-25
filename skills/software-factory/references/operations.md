@@ -48,7 +48,7 @@ Send a message to another agent only when it must act. Include the record, the a
 
 ## What counts each week
 
-Count outcomes, not pull requests. A raw pull request count rewards splitting work and says nothing about users.
+Count outcomes, not pull requests. A raw pull request count rewards splitting work and tells you nothing about users.
 
 | Measure | Floor or use |
 |---|---|

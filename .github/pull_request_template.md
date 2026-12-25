@@ -7,7 +7,7 @@
 <!-- What did you run, and what was the result? For a bug fix, name the test that fails without it. -->
 
 - [ ] `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` pass
-- [ ] `node dist/cli.js demo` still says no, and then passes
+- [ ] `node dist/cli.js demo` still rejects the change, and then passes
 
 **Not checked:** <!-- For example "Linux" or "a live Jira account". Write "nothing" if you checked it all. -->
 

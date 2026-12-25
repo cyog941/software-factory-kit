@@ -31,7 +31,7 @@ describe('sfactory demo', () => {
     } finally {
       fs.rmSync(dir!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-    for (const text of ['AI SAID NO', 'PASS', 'ready_for_approval', 'Nothing was merged']) expect(ctx.text()).toContain(text);
+    for (const text of ['REJECTED', 'PASS', 'ready_for_approval', 'Nothing was merged']) expect(ctx.text()).toContain(text);
   });
 
   it('cleans up after itself', async () => {

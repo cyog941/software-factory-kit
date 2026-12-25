@@ -249,7 +249,7 @@ budget:
 | `AGENTS.md` | A new file, or with `sfactory install` one marked block in yours | Yes |
 | `specs/` | The queue as files | Yes |
 | `.factory/state.json` | State of every item | No |
-| `.factory/receipts/` | What was built, who said no, and what proves it works | No |
+| `.factory/receipts/` | What was built, who rejected it, and what proves it works | No |
 | `.factory/artifacts/` | Spec, plan, verdicts and captures of each item | No |
 | `.factory/worktrees/` | Checkouts of items in progress | No |
 | `.factory/retros/`, `.factory/failure-modes.md` | Reports, also as HTML, and failure memory | No |

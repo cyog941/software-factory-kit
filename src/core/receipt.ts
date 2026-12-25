@@ -3,7 +3,7 @@ import { plural } from '../util/ui.js';
 
 const short = (sha?: string): string => (sha ? `\`${sha.slice(0, 12)}\`` : 'none');
 
-/** The human-readable record of one item: what was built, who said no, and what proves it works. */
+/** The human-readable record of one item: what was built, who rejected it, and what proves it works. */
 export function renderReceipt(item: FactoryItem): string {
   const lines = [
     `# Receipt: ${item.title}`,

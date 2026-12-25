@@ -453,7 +453,7 @@ export class Coordinator {
 
   private async claim(item: FactoryItem): Promise<void> {
     if (item.claimed) return;
-    // The item may have been planned long ago. What counts is what the tracker says now.
+    // The item may have been planned long ago. What counts is what the tracker reports now.
     const ready = (await this.tracker.listReady()).find((w) => w.id === item.id);
     const work = ready ?? (item.resumed !== undefined && item.resumed === item.request ? await this.tracker.get(item.id) : undefined);
     if (!work) return this.wait(item, `${this.tracker.name} does not list this item as ready any more`);
